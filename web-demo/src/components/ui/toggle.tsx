@@ -15,6 +15,8 @@ const toggleVariants = cva(
         outline: "border border-input bg-transparent hover:bg-brand-hover",
         raised:
           "rounded-[4px] bg-transparent data-[state=on]:bg-card data-[state=on]:text-brand-ink data-[state=on]:shadow-sm",
+        quick:
+          "h-8 rounded-[4px] border border-border bg-card px-2.5 py-1.5 text-xs font-medium hover:bg-brand-hover focus-visible:ring-ring/35 data-[state=on]:border-transparent data-[state=on]:bg-brand-selected data-[state=on]:text-brand-ink",
       },
       size: {
         default:

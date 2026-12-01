@@ -11,7 +11,7 @@ export type Attachment = { id: string; name: string; size: number; file: File }
 export type AuditLog = { id: string; time: string; operator: string; action: string; note?: string; attachments?: Attachment[] }
 // Monetary values are integer cents. No floating-point accumulation in transitions.
 export type Bill = {
-  id: string; kind: BillKind; supplier: string; fleet: string; currency: "USD"; cycle: keyof typeof CYCLE_LABELS
+  id: string; kind: BillKind; dspOrgId: string; createdAt: string; supplier: string; fleet: string; currency: "USD"; cycle: keyof typeof CYCLE_LABELS
   start: string; end: string; week: number; count: number; taxRate: number; deliveryCents: number
   claimCents: number; adjustmentCents: number; detailAdjustmentCents: number; netCents: number; taxCents: number
   merged: boolean; status: BillStatus; historicalInvoicedCents: number; logs: AuditLog[]
@@ -40,6 +40,47 @@ export const integer = (value: number) => new Intl.NumberFormat("en-US").format(
 export function todayISO(timeZone = "America/New_York", now = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now).map((p) => [p.type, p.value]))
   return `${parts.year}-${parts.month}-${parts.day}`
+}
+
+// The bill-list hint uses the bill's business-local generation time and its T+7 counterpart.
+// EPSS remains authoritative for each waybill and for creating an appeal.
+export const BILL_APPEAL_BUSINESS_TIME_ZONE = "America/New_York"
+
+function businessDateTimeUtc(day: string, time: { hour: number; minute: number; second: number; millisecond: number }, timeZone: string) {
+  const [year, month, date] = day.split("-").map(Number)
+  const localAsUtc = Date.UTC(year, month - 1, date, time.hour, time.minute, time.second, time.millisecond)
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  })
+  let instant = localAsUtc
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(instant)).map((part) => [part.type, part.value]))
+    const displayedAsUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second), new Date(instant).getUTCMilliseconds())
+    instant += localAsUtc - displayedAsUtc
+  }
+  return instant
+}
+
+export function getDspBillAppealAvailability(bill: Bill, dspOrgId: string, now: string) {
+  const createdAt = Date.parse(bill.createdAt)
+  const current = Date.parse(now)
+  if (bill.kind !== "delivery" || bill.dspOrgId !== dspOrgId || bill.status !== "confirmed" || !Number.isFinite(createdAt) || !Number.isFinite(current)) {
+    return { eligible: false, remainingSeconds: undefined }
+  }
+  // Preserve the bill's business-local clock time at T+7, including across DST.
+  const generatedDay = todayISO(BILL_APPEAL_BUSINESS_TIME_ZONE, new Date(createdAt))
+  const localParts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone: BILL_APPEAL_BUSINESS_TIME_ZONE, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(createdAt)).map((part) => [part.type, part.value]))
+  const seventhDay = new Date(`${generatedDay}T00:00:00Z`)
+  seventhDay.setUTCDate(seventhDay.getUTCDate() + 7)
+  const deadline = businessDateTimeUtc(seventhDay.toISOString().slice(0, 10), {
+    hour: Number(localParts.hour), minute: Number(localParts.minute), second: Number(localParts.second),
+    millisecond: new Date(createdAt).getUTCMilliseconds(),
+  }, BILL_APPEAL_BUSINESS_TIME_ZONE)
+  const remainingSeconds = Math.max(0, Math.ceil((deadline - current) / 1000))
+  return { eligible: current >= createdAt && remainingSeconds > 0, remainingSeconds }
 }
 export function invoiceBalance(bill: Bill, invoices: Invoice[]) {
   let paid = bill.historicalInvoicedCents

@@ -16,11 +16,27 @@ for (const [name, path] of Object.entries({ model: "src/features/bills/model.ts"
 }
 after(() => rmSync(directory, { recursive: true, force: true }))
 const { initialBillsState, deliveryDetails, claimDetails, adjustmentDetails } = require(join(directory, "mock-data.js"))
-const { createInvoice, changeInvoice, invoiceBalance, reviewBills, parseBillNumbers, validateAttachments, gross } = require(join(directory, "model.js"))
+const { createInvoice, changeInvoice, invoiceBalance, reviewBills, parseBillNumbers, validateAttachments, gross, getDspBillAppealAvailability } = require(join(directory, "model.js"))
 const { invoicePDF, csvCell } = require(join(directory, "export.js"))
 const original = () => structuredClone(initialBillsState)
+const billById = (state, id) => state.bills.find((bill) => bill.id === id)
 const now = "2026-09-22T12:00:00Z"
 const draft = (ids = ["AP2608310698"]) => ({ number: "TEST-0922", date: "2026-09-22", phone: "+1 (615) 555-0100", note: "test", bankId: "chase", billIds: ids })
+
+test("DSP bill-list appeal hint runs from generation timestamp to its T+7 counterpart", () => {
+  const bill = billById(original(), "AP2611250001")
+  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-11-25T15:59:59Z").eligible, false)
+  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-11-25T16:00:00Z").eligible, true)
+  const beforeCutoff = getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-02T15:59:00Z")
+  assert.equal(beforeCutoff.eligible, true)
+  assert.equal(beforeCutoff.remainingSeconds, 60)
+  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-02T16:00:00Z").eligible, false)
+  assert.equal(getDspBillAppealAvailability({ ...bill, status: "pending" }, bill.dspOrgId, "2026-12-01T12:00:00Z").eligible, false)
+  assert.equal(getDspBillAppealAvailability(bill, "another-dsp", "2026-12-01T12:00:00Z").eligible, false)
+  const dstBill = { ...bill, createdAt: "2026-03-07T12:00:00Z" }
+  assert.equal(getDspBillAppealAvailability(dstBill, bill.dspOrgId, "2026-03-14T10:59:00Z").remainingSeconds, 60)
+  assert.equal(getDspBillAppealAvailability(dstBill, bill.dspOrgId, "2026-03-14T11:00:00Z").eligible, false)
+})
 
 test("all fixture detail counts and amounts reconcile exactly, including 220k delivery rows", () => {
   for (const bill of initialBillsState.bills) {
@@ -34,29 +50,29 @@ test("all fixture detail counts and amounts reconcile exactly, including 220k de
 })
 test("batch confirmation changes only selected pending bills and records operator and note", () => {
   const initial = original()
-  const next = reviewBills(initial, [initial.bills[0].id], "confirmed", "核对完成", [], "Tester", now)
-  assert.equal(next.bills[0].status, "confirmed")
-  assert.equal(initial.bills[0].status, "pending")
-  assert.equal(next.bills[1].status, "pending")
-  assert.equal(next.bills[0].logs[0].operator, "Tester")
-  assert.equal(next.bills[0].logs[0].note, "核对完成")
+  const next = reviewBills(initial, ["AP2608310698"], "confirmed", "核对完成", [], "Tester", now)
+  assert.equal(billById(next, "AP2608310698").status, "confirmed")
+  assert.equal(billById(initial, "AP2608310698").status, "pending")
+  assert.equal(billById(next, "AP2608240599").status, "pending")
+  assert.equal(billById(next, "AP2608310698").logs[0].operator, "Tester")
+  assert.equal(billById(next, "AP2608310698").logs[0].note, "核对完成")
 })
 test("batch review is atomic when any selected row is ineligible", () => {
   const state = original()
-  assert.throws(() => reviewBills(state, [state.bills[0].id, state.bills[3].id], "confirmed", "", [], "Tester", now), /只有待DSP确认/)
-  assert.equal(state.bills[0].status, "pending")
-  assert.throws(() => reviewBills(state, [state.bills[0].id], "rejected", "太短", [], "Tester", now), /至少填写 10/)
-  assert.throws(() => reviewBills(state, [state.bills[0].id], "confirmed", "x".repeat(501), [], "Tester", now), /最多 500/)
+  assert.throws(() => reviewBills(state, ["AP2608310698", "AP2608180054"], "confirmed", "", [], "Tester", now), /只有待DSP确认/)
+  assert.equal(billById(state, "AP2608310698").status, "pending")
+  assert.throws(() => reviewBills(state, ["AP2608310698"], "rejected", "太短", [], "Tester", now), /至少填写 10/)
+  assert.throws(() => reviewBills(state, ["AP2608310698"], "confirmed", "x".repeat(501), [], "Tester", now), /最多 500/)
 })
 test("a draft reserves the full amount; submission keeps it reserved; duplicate creation is rejected", () => {
   const state = original()
   const { state: created, id } = createInvoice(state, draft(), "Tester", now, "2026-09-22")
   assert.equal(created.invoices[0].status, "draft")
-  assert.equal(gross(created.invoices[0]), gross(state.bills[0]))
-  assert.deepEqual(invoiceBalance(state.bills[0], created.invoices), { remaining: 0, reserved: gross(state.bills[0]), paid: 0, status: "processing" })
+  assert.equal(gross(created.invoices[0]), gross(billById(state, "AP2608310698")))
+  assert.deepEqual(invoiceBalance(billById(state, "AP2608310698"), created.invoices), { remaining: 0, reserved: gross(billById(state, "AP2608310698")), paid: 0, status: "processing" })
   const submitted = changeInvoice(created, id, "submit", "Tester", now)
   assert.equal(submitted.invoices[0].status, "pending")
-  assert.equal(invoiceBalance(state.bills[0], submitted.invoices).remaining, 0)
+  assert.equal(invoiceBalance(billById(state, "AP2608310698"), submitted.invoices).remaining, 0)
   assert.throws(() => createInvoice(created, { ...draft(), number: "DIFFERENT" }, "Tester", now, "2026-09-22"), /不可开票/)
   assert.throws(() => changeInvoice(submitted, id, "submit", "Tester", now), /当前状态/)
   assert.throws(() => changeInvoice(submitted, id, "delete", "Tester", now), /当前状态/)
@@ -84,7 +100,7 @@ test("eligibility rejects missing, duplicate, mixed-type and already-paid select
   for (const ids of [[], ["missing"], ["AP2608310698", "AP2608310698"], ["AP2608310698", "LP2608100093"], ["AP2608240599"]]) {
     assert.throws(() => createInvoice(original(), draft(ids), "Tester", now, "2026-09-22"))
   }
-  const state = original(); state.bills[0].fleet = "OTHER"
+  const state = original(); billById(state, "AP2608310698").fleet = "OTHER"
   assert.throws(() => createInvoice(state, draft(), "Tester", now, "2026-09-22"), /当前所属车队/)
 })
 test("invoice form checks impossible dates, future dates, phone, number and bank", () => {

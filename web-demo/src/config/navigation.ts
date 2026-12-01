@@ -10,6 +10,7 @@ import {
   ClipboardListIcon,
   DollarSignIcon,
   FileCheck2Icon,
+  FileSearchIcon,
   GaugeIcon,
   HistoryIcon,
   HouseIcon,
@@ -282,6 +283,14 @@ export const primaryNavigation: NavigationItem[] = [
         icon: FileCheck2Icon,
         href: "/finance/bills",
         permission: "finance.settlement.read",
+        status: "available",
+      },
+      {
+        id: "finance-claim-appeals",
+        label: "理赔申诉查询",
+        icon: FileSearchIcon,
+        href: "/finance/claim-appeals",
+        permission: "finance.claim_appeals.read",
         status: "available",
       },
       {

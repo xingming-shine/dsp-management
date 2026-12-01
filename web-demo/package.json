@@ -12,7 +12,8 @@
     "lint": "eslint",
     "test:login-access": "node --test scripts/test-login-access.mjs",
     "test:withdrawals": "node --test scripts/test-withdrawals.mjs scripts/check-withdrawal-mode.mjs scripts/check-driver-withdrawal-mode.mjs",
-    "test:bills": "node --test scripts/test-bills.mjs"
+    "test:bills": "node --test scripts/test-bills.mjs",
+    "test:claim-appeals": "node --test scripts/test-claim-appeals.mjs"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",
