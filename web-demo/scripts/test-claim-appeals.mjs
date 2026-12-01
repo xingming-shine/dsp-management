@@ -1,11 +1,32 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { appealDeadline, canSupplementAppeal, createAppeal, expireSupplementRequests, getAppealEligibility, getMockEpssAppealDetail, initialAppealState, queryMockEpssAppealList, refreshMockEpssAppeals, summarizeBillAppealAvailability, summarizeBillAppealRemainingSeconds, supplementAppeal, validateAppealMaterials } from "../src/features/claim-appeals/model.ts"
+import { appealDeadline, canSupplementAppeal, createAppeal, expireSupplementRequests, formatRemainingDuration, formatSupplementRemaining, getAppealEligibility, getMockEpssAppealDetail, initialAppealState, queryMockEpssAppealList, refreshMockEpssAppeals, summarizeBillAppealAvailability, summarizeBillAppealRemainingSeconds, supplementAppeal, validateAppealMaterials } from "../src/features/claim-appeals/model.ts"
 
 const bill = { id: "AP2611250001", kind: "delivery", dspOrgId: "org-1", createdAt: "2026-11-25T16:00:00Z", status: "confirmed", fleet: "BNA-PNS", logs: [{ action: "DSP确认账单", time: "2026-11-25T18:00:00Z" }] }
 const waybill = "GFUS2611250000001"
 const proof = [{ name: "proof.jpg", size: 1000, type: "image/jpeg", previewUrl: "blob:appeal-preview" }]
 const now = "2026-11-26T12:00:00Z"
+
+test("remaining time formats minute precision below one day and rounds hours above it", () => {
+  assert.equal(formatRemainingDuration(undefined), null)
+  assert.equal(formatRemainingDuration(0), "0分钟")
+  assert.equal(formatRemainingDuration(1), "不足1分钟")
+  assert.equal(formatRemainingDuration(60), "1分钟")
+  assert.equal(formatRemainingDuration(3660), "1小时1分钟")
+  assert.equal(formatRemainingDuration(23 * 3600 + 59 * 60), "23小时59分钟")
+  assert.equal(formatRemainingDuration(24 * 3600), "1天")
+  assert.equal(formatRemainingDuration(24 * 3600 + 2 * 3600 + 15 * 60), "1天2小时")
+  assert.equal(formatRemainingDuration(24 * 3600 + 2 * 3600 + 30 * 60), "1天3小时")
+  assert.equal(formatRemainingDuration(24 * 3600 + 23 * 3600 + 30 * 60), "2天")
+  assert.equal(formatSupplementRemaining(undefined), null)
+  assert.equal(formatSupplementRemaining(0), "剩余时长：0分钟")
+  assert.equal(formatSupplementRemaining(1), "剩余时长：不足1分钟")
+  assert.equal(formatSupplementRemaining(23 * 3600 + 59 * 60), "剩余时长：23小时59分钟")
+  assert.equal(formatSupplementRemaining(42 * 3600 + 15 * 60), "剩余时长：42小时")
+  assert.equal(formatSupplementRemaining(42 * 3600 + 30 * 60), "剩余时长：43小时")
+  assert.equal(formatSupplementRemaining(47 * 3600 + 30 * 60), "剩余时长：48小时")
+  assert.equal(formatSupplementRemaining(48 * 3600), "剩余时长：48小时")
+})
 
 test("EPSS eligibility respects DSP, confirmation, waybill membership and the exact 168-hour cutoff", () => {
   assert.equal(appealDeadline(bill.createdAt), "2026-12-02T16:00:00.000Z")
@@ -114,8 +135,20 @@ test("seeded appeals include one successful and one failed review after a single
 test("seeded supplement requests cover filled and omitted optional quality-control fields", () => {
   const pendingSupplements = initialAppealState.appeals.filter((appeal) => appeal.status === "supplement_required")
   assert.equal(pendingSupplements.length, 2)
+  const fixtureNow = "2026-12-01T09:00:00Z"
+  const refreshed = refreshMockEpssAppeals(initialAppealState, fixtureNow)
+  for (const appeal of pendingSupplements) {
+    assert.equal(Date.parse(appeal.supplementDueAt) - Date.parse(appeal.supplementRequestedAt), 48 * 3600 * 1000)
+    assert.ok(Date.parse(appeal.supplementRequestedAt) <= Date.parse(fixtureNow))
+    const remaining = refreshed.appeals.find((item) => item.id === appeal.id)?.supplementRemainingSeconds
+    assert.ok(remaining > 0 && remaining < 48 * 3600)
+    assert.equal(appeal.supplementRemainingSeconds, remaining)
+    assert.equal(appeal.events[0].time, appeal.supplementRequestedAt)
+  }
   const filled = pendingSupplements.find((appeal) => appeal.id === "AP20261126002")
   const omitted = pendingSupplements.find((appeal) => appeal.id === "AP20261129001")
+  assert.equal(omitted.supplementRemainingSeconds, 42 * 3600)
+  assert.equal(formatSupplementRemaining(omitted.supplementRemainingSeconds), "剩余时长：42小时")
   assert.ok(filled?.supplementDescription)
   assert.ok(filled?.supplementDescriptionAttachments?.length)
   assert.ok(omitted?.supplementReason)

@@ -79,14 +79,26 @@ export function canSupplementAppeal(appeal: Appeal) {
   return appeal.status === "supplement_required" && !appeal.supplementedAt && (appeal.supplementRemainingSeconds ?? 0) > 0
 }
 export function formatSupplementRemaining(seconds: number | undefined) {
-  const duration = formatRemainingDuration(seconds)
+  if (seconds === undefined || !Number.isFinite(seconds)) return null
+  const duration = seconds < 24 * 3600
+    ? formatRemainingDuration(seconds)
+    : `${Math.floor(seconds / 3600) + (seconds % 3600 >= 30 * 60 ? 1 : 0)}小时`
   return duration ? `剩余时长：${duration}` : null
 }
 export function formatRemainingDuration(seconds: number | undefined) {
   if (seconds === undefined || !Number.isFinite(seconds)) return null
-  if (seconds <= 0) return "0 分钟"
-  if (seconds < 3600) return `${Math.ceil(seconds / 60)} 分钟`
-  return `${Math.ceil(seconds / 3600)} 小时`
+  if (seconds <= 0) return "0分钟"
+  if (seconds < 60) return "不足1分钟"
+  if (seconds < 24 * 3600) {
+    const totalMinutes = Math.floor(seconds / 60)
+    const hours = Math.floor(totalMinutes / 60)
+    const minutes = totalMinutes % 60
+    return hours ? `${hours}小时${minutes ? `${minutes}分钟` : ""}` : `${minutes}分钟`
+  }
+  const roundedHours = Math.floor(seconds / 3600) + (seconds % 3600 >= 30 * 60 ? 1 : 0)
+  const days = Math.floor(roundedHours / 24)
+  const hours = roundedHours % 24
+  return `${days}天${hours ? `${hours}小时` : ""}`
 }
 export type EligibilityReason = "BILL_NOT_FOUND" | "WAYBILL_NOT_FOUND" | "DSP_MISMATCH" | "BILL_NOT_CONFIRMED" | "BILL_EXPIRED" | "ALREADY_APPEALED" | "EPSS_RULE_BLOCKED"
 export type AppealEligibility = { canAppeal: boolean; deadlineAt: string; remainingSeconds?: number; reasonCode?: EligibilityReason; reason?: string; appeal?: Appeal }
@@ -251,7 +263,7 @@ const seededAppeals: Appeal[] = [
   {
     ...shared, id: "AP20261126002", waybillNo: currentWaybill(3), courier: "Edgar Chiquito", courierId: "20406", handler: "Lily（质控）", claimCents: -29333, submittedAt: "2026-11-25T20:00:00Z", materials: [proof("p2", "POD底单.pdf"), proof("p2-image", "交接照片.jpg"), proof("p2-video", "现场视频.mp4")], status: "supplement_required",
     supplementReason: "申诉材料不完整", supplementDescription: "请补充可辨认运单号与交接时间的站点监控截图。", supplementDescriptionAttachments: [proof("supplement-request-1", "补件说明附件.jpg")], supplementRequestedAt: "2026-11-30T00:00:00Z", supplementDueAt: "2026-12-02T00:00:00Z",
-    supplementRemainingSeconds: 172800,
+    supplementRemainingSeconds: 54000,
     events: [
       { id: "e3", title: "请补充材料", time: "2026-11-30T00:00:00Z", actor: "Lily（质控）", note: "请补充可辨认运单号与交接时间的站点监控截图。", noteLabel: "要求补件说明", reasonType: "申诉材料不完整", materials: [proof("supplement-request-1", "补件说明附件.jpg")] },
       { id: "e2", title: "提交申诉", time: "2026-11-25T20:00:00Z", actor: "John Smith", note: shared.reason, noteLabel: "申诉理由", materials: [proof("p2", "POD底单.pdf"), proof("p2-image", "交接照片.jpg"), proof("p2-video", "现场视频.mp4")] },
@@ -261,10 +273,10 @@ const seededAppeals: Appeal[] = [
     ...shared, id: "AP20261129001", billId: "AP2611270002", billCreatedAt: "2026-11-27T16:00:00Z", billConfirmedAt: "2026-11-27T18:00:00Z",
     waybillNo: "GFUS2611270000001", claimType: "虚假签收", courier: "Edgar Chiquito", courierId: "20406", handler: "Kevin（判责组）", claimCents: -18000,
     submittedAt: "2026-11-29T15:00:00Z", reason: "签收记录与收件人反馈不一致，申请核查签收凭证。", materials: [proof("p8-submit", "签收凭证.jpg")], status: "supplement_required",
-    supplementReason: "签收凭证不完整", supplementRequestedAt: "2026-12-01T10:00:00Z", supplementDueAt: "2026-12-03T10:00:00Z",
-    supplementRemainingSeconds: 172800,
+    supplementReason: "签收凭证不完整", supplementRequestedAt: "2026-12-01T03:00:00Z", supplementDueAt: "2026-12-03T03:00:00Z",
+    supplementRemainingSeconds: 151200,
     events: [
-      { id: "p8-request", title: "请补充材料", time: "2026-12-01T10:00:00Z", actor: "Kevin（判责组）", reasonType: "签收凭证不完整" },
+      { id: "p8-request", title: "请补充材料", time: "2026-12-01T03:00:00Z", actor: "Kevin（判责组）", reasonType: "签收凭证不完整" },
       { id: "p8-submit", title: "提交申诉", time: "2026-11-29T15:00:00Z", actor: "John Smith", note: "签收记录与收件人反馈不一致，申请核查签收凭证。", noteLabel: "申诉理由", materials: [proof("p8-submit", "签收凭证.jpg")] },
     ],
   },
