@@ -19,11 +19,22 @@ export const initialRolePolicies: Record<string, RolePolicy> = Object.fromEntrie
   app: { login: matrixLogin.app[roleId], grants: permissionMatrix.app.filter((row) => roleId === superAdminRole.id || row.allowed.includes(roleId)).map((row) => row.code) },
 }]))
 
-export const ROLE_POLICY_STORAGE_KEY = "dsp-system-permissions-demo-v6"
+export const ROLE_POLICY_STORAGE_KEY = "dsp-system-permissions-demo-v7"
 const presetRoleIds = new Set<string>(matrixRoleIds)
 
 export function migrateV5RolePolicies(previous: Record<string, RolePolicy>): Record<string, RolePolicy> {
   return { ...previous, [superAdminRole.id]: initialRolePolicies[superAdminRole.id] }
+}
+
+export function migrateV6RolePolicies(previous: Record<string, RolePolicy>): Record<string, RolePolicy> {
+  return Object.fromEntries(Object.entries(previous).map(([roleId, policy]) => {
+    const grants = policy.web.grants
+    const addQuerySupplement = grants.includes("finance.claim_appeals.read") && grants.includes("finance.claim_appeals.supplement")
+    return [roleId, {
+      ...policy,
+      web: { ...policy.web, grants: addQuerySupplement ? [...new Set([...grants, "finance.claim_appeals.query.supplement"])] : grants },
+    }]
+  }))
 }
 
 export function migrateOldRolePolicies(previous: Record<string, RolePolicy>): Record<string, RolePolicy> {
@@ -36,7 +47,7 @@ export function migrateOldRolePolicies(previous: Record<string, RolePolicy>): Re
 // Prototype-only reader. The real product reads the saved DSP role policy by DMS roleId.
 export function readSavedRolePolicies(): Record<string, RolePolicy> | null {
   if (typeof window === "undefined") return initialRolePolicies
-  for (const key of [ROLE_POLICY_STORAGE_KEY, "dsp-system-permissions-demo-v5", "dsp-system-permissions-demo-v4", "dsp-system-permissions-demo-v3", "dsp-system-permissions-demo-v2", "dsp-system-permissions-demo-v1"]) {
+  for (const key of [ROLE_POLICY_STORAGE_KEY, "dsp-system-permissions-demo-v6", "dsp-system-permissions-demo-v5", "dsp-system-permissions-demo-v4", "dsp-system-permissions-demo-v3", "dsp-system-permissions-demo-v2", "dsp-system-permissions-demo-v1"]) {
     try {
       const raw = window.localStorage.getItem(key)
       if (!raw) continue
@@ -51,7 +62,7 @@ export function readSavedRolePolicies(): Record<string, RolePolicy> | null {
           const entry = policy[platform] as { login?: unknown; grants?: unknown } | undefined
           return typeof entry?.login === "boolean" && Array.isArray(entry.grants)
         })
-      })) return key === ROLE_POLICY_STORAGE_KEY ? policies as Record<string, RolePolicy> : key === "dsp-system-permissions-demo-v5" ? migrateV5RolePolicies(policies as Record<string, RolePolicy>) : migrateOldRolePolicies(policies as Record<string, RolePolicy>)
+      })) return key === ROLE_POLICY_STORAGE_KEY ? policies as Record<string, RolePolicy> : key === "dsp-system-permissions-demo-v6" ? migrateV6RolePolicies(policies as Record<string, RolePolicy>) : key === "dsp-system-permissions-demo-v5" ? migrateV6RolePolicies(migrateV5RolePolicies(policies as Record<string, RolePolicy>)) : migrateOldRolePolicies(policies as Record<string, RolePolicy>)
       return null
     } catch { return null }
   }

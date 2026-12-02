@@ -9,19 +9,17 @@ export const MOCK_EPSS_FINANCIAL_CLAIM_TYPES = [
   "司机偷盗", "虚假签收", "司机损坏客户财务", "司机骚扰客户", "司机与客户发生冲突", "破损",
 ] as const
 
-function mockEpssFinancialClaimType(problemClaimType: string) {
-  if (problemClaimType === "破损件") return "破损"
-  if (problemClaimType === "丢失") return "虚假签收"
-  return problemClaimType
+export function claimBusinessKey(billId: string, waybillNo: string, claimType: string) {
+  return JSON.stringify([billId, waybillNo, claimType])
 }
 
 export type AppealStatus = "pending" | "supplement_required" | "reviewing" | "approved" | "rejected"
 export const APPEAL_STATUS_LABELS: Record<AppealStatus, string> = {
   pending: "待审核", supplement_required: "待补充材料", reviewing: "审核中", approved: "已通过", rejected: "不通过",
 }
-export type ReversalStatus = "pending_reversal" | "reversed"
+export type ReversalStatus = "pending_reversal" | "reversed" | "not_required"
 export const REVERSAL_STATUS_LABELS: Record<ReversalStatus, string> = {
-  pending_reversal: "待红冲", reversed: "已红冲",
+  pending_reversal: "待红冲", reversed: "已红冲", not_required: "无需红冲",
 }
 export type AppealAttachment = { id: string; name?: string; size: number; type: string; previewUrl?: string }
 export type AppealEvent = { id: string; title: string; time: string; actor: string; note?: string; noteLabel?: string; materials?: AppealAttachment[]; reasonType?: string }
@@ -35,7 +33,7 @@ export type Appeal = {
   supplementRemainingSeconds?: number
   supplementNote?: string; supplementMaterials?: AppealAttachment[]; supplementedAt?: string
   resultReasonType?: string; resultNote?: string; reviewedBy?: string; reviewedAt?: string
-  reversalStatus?: ReversalStatus; reversalBillId?: string
+  reversalStatus: ReversalStatus; reversalBillId?: string
   events: AppealEvent[]
 }
 export type AppealState = { appeals: Appeal[] }
@@ -149,13 +147,13 @@ export function appealDeadline(billCreatedAt: string) {
   return new Date(Date.parse(billCreatedAt) + CLAIM_WINDOW_MS).toISOString()
 }
 
-export function getAppealEligibility(bill: Bill | undefined, dspOrgId: string, waybillNo: string, validWaybills: string[], appeals: Appeal[], now: string): AppealEligibility {
+export function getAppealEligibility(bill: Bill | undefined, dspOrgId: string, waybillNo: string, claimType: string, validClaimRows: { id: string; type: string }[], appeals: Appeal[], now: string): AppealEligibility {
   if (!bill || bill.kind !== "delivery") return { canAppeal: false, deadlineAt: "", reasonCode: "BILL_NOT_FOUND", reason: "派费账单不存在" }
   const deadlineAt = appealDeadline(bill.createdAt)
   const remainingSeconds = Math.max(0, Math.ceil((Date.parse(deadlineAt) - Date.parse(now)) / 1000))
   if (bill.dspOrgId !== dspOrgId) return { canAppeal: false, deadlineAt, remainingSeconds, reasonCode: "DSP_MISMATCH", reason: "当前 DSP 无权查看该账单" }
-  if (!validWaybills.includes(waybillNo)) return { canAppeal: false, deadlineAt, remainingSeconds, reasonCode: "WAYBILL_NOT_FOUND", reason: "该派费账单的理赔明细下无此运单" }
-  const appeal = appeals.find((item) => item.billId === bill.id && item.dspOrgId === dspOrgId && item.waybillNo === waybillNo)
+  if (!validClaimRows.some((row) => row.id === waybillNo && row.type === claimType)) return { canAppeal: false, deadlineAt, remainingSeconds, reasonCode: "WAYBILL_NOT_FOUND", reason: "该派费账单的理赔明细下无此运单及理赔类型" }
+  const appeal = appeals.find((item) => item.billId === bill.id && item.dspOrgId === dspOrgId && item.waybillNo === waybillNo && item.claimType === claimType)
   if (appeal) return { canAppeal: false, deadlineAt, remainingSeconds, reasonCode: "ALREADY_APPEALED", reason: "已存在理赔申诉单", appeal }
   if (bill.status !== "confirmed") return { canAppeal: false, deadlineAt, remainingSeconds, reasonCode: "BILL_NOT_CONFIRMED", reason: "账单尚未由 DSP 确认" }
   if (Date.parse(now) >= Date.parse(deadlineAt)) return { canAppeal: false, deadlineAt, remainingSeconds, reasonCode: "BILL_EXPIRED", reason: "已超过 7 天申诉期" }
@@ -178,8 +176,8 @@ function materialRecords(files: { name: string; size: number; type: string; prev
   return files.map((file, index) => ({ id: `${prefix}-${index}`, name: file.name, size: file.size, type: file.type, previewUrl: file.previewUrl }))
 }
 
-export function createAppeal(state: AppealState, bill: Bill, dspOrgId: string, waybillNo: string, validWaybills: string[], claimType: string, claimCents: number, courier: string, courierId: string, reason: string, files: { name: string; size: number; type: string; previewUrl?: string }[], actor: string, now: string): { state: AppealState; appeal: Appeal } {
-  const eligibility = getAppealEligibility(bill, dspOrgId, waybillNo, validWaybills, state.appeals, now)
+export function createAppeal(state: AppealState, bill: Bill, dspOrgId: string, waybillNo: string, validClaimRows: { id: string; type: string }[], claimType: string, claimCents: number, courier: string, courierId: string, reason: string, files: { name: string; size: number; type: string; previewUrl?: string }[], actor: string, now: string): { state: AppealState; appeal: Appeal } {
+  const eligibility = getAppealEligibility(bill, dspOrgId, waybillNo, claimType, validClaimRows, state.appeals, now)
   if (!eligibility.canAppeal) throw new Error(eligibility.reason ?? "当前不可申诉")
   const trimmed = reason.trim()
   if (!trimmed || trimmed.length > 500) throw new Error("申诉理由须填写 1–500 字")
@@ -188,11 +186,11 @@ export function createAppeal(state: AppealState, bill: Bill, dspOrgId: string, w
   const id = `AP${now.slice(0, 10).replaceAll("-", "")}${serial}`
   const materials = materialRecords(files, id)
   const appeal: Appeal = {
-    id, billId: bill.id, dspOrgId, waybillNo, claimType: mockEpssFinancialClaimType(claimType), claimCents,
+    id, billId: bill.id, dspOrgId, waybillNo, claimType, claimCents,
     billCreatedAt: bill.createdAt, submittedAt: now, submittedBy: actor, source: "DSP管理平台",
     billConfirmedAt: bill.logs.find((log) => log.action === "DSP确认账单")?.time,
     billConfirmationStatus: bill.status, fleet: bill.fleet, courier, courierId, handler: "待分配",
-    reason: trimmed, materials, status: "pending",
+    reason: trimmed, materials, status: "pending", reversalStatus: "not_required",
     events: [{ id: `${id}-submit`, title: "提交申诉", time: now, actor, note: trimmed, noteLabel: "申诉理由", materials }],
   }
   return { state: { appeals: [appeal, ...state.appeals] }, appeal }
@@ -207,7 +205,7 @@ export function supplementAppeal(state: AppealState, appealId: string, dspOrgId:
   validateAppealMaterials(files)
   const supplementMaterials = materialRecords(files, `${appealId}-supplement`)
   return { appeals: state.appeals.map((item) => item.id === appealId ? {
-    ...item, status: "reviewing" as const, supplementRemainingSeconds: undefined, supplementNote: note.trim(), supplementMaterials, supplementedAt: now,
+    ...item, status: "reviewing" as const, reversalStatus: "not_required" as const, reversalBillId: undefined, supplementRemainingSeconds: undefined, supplementNote: note.trim(), supplementMaterials, supplementedAt: now,
     reason: note.trim() || item.reason, materials: supplementMaterials,
     events: [{ id: `${appealId}-supplement`, title: "已补充材料", time: now, actor, note: note.trim() || undefined, noteLabel: "补充说明", materials: supplementMaterials }, ...item.events],
   } : item) }
@@ -221,6 +219,8 @@ export function expireSupplementRequests(state: AppealState, now: string): Appea
     return {
       ...appeal,
       status: "rejected" as const,
+      reversalStatus: "not_required" as const,
+      reversalBillId: undefined,
       supplementRemainingSeconds: undefined,
       resultReasonType: "超时未补件",
       resultNote: "补件期限已过，申诉按不通过结束。",
@@ -257,11 +257,22 @@ const currentWaybill = (index: number) => `GFUS261125${String(index).padStart(7,
 const shared = { billId: currentBill, dspOrgId: DEMO_DSP_ORG_ID, billCreatedAt: "2026-11-25T16:00:00Z", billConfirmedAt: "2026-11-25T18:00:00Z", billConfirmationStatus: "confirmed" as const, fleet: "BNA-PNS", claimType: "破损", claimCents: -29334, submittedBy: "John Smith", source: "DSP管理平台" as const, reason: "站点留存的交接照片显示包裹入站时外箱已破损，申请复核责任归属。" }
 const seededAppeals: Appeal[] = [
   {
-    ...shared, id: "AP20261126001", waybillNo: currentWaybill(2), claimType: "虚假签收", courier: "Karen Polito", courierId: "254319", handler: "Lily（质控）", submittedAt: "2026-11-26T09:00:00Z", materials: [proof("p1", "交接照片.jpg")], status: "pending",
+    ...shared, id: "AP20261126001", waybillNo: currentWaybill(2), claimType: "虚假签收", claimCents: -14667, courier: "Karen Polito", courierId: "254319", handler: "Lily（质控）", submittedAt: "2026-11-26T09:00:00Z", materials: [proof("p1", "交接照片.jpg")], status: "pending", reversalStatus: "not_required",
     events: [{ id: "e1", title: "提交申诉", time: "2026-11-26T09:00:00Z", actor: "John Smith", note: shared.reason, noteLabel: "申诉理由", materials: [proof("p1", "交接照片.jpg")] }],
   },
   {
-    ...shared, id: "AP20261126002", waybillNo: currentWaybill(3), courier: "Edgar Chiquito", courierId: "20406", handler: "Lily（质控）", claimCents: -29333, submittedAt: "2026-11-25T20:00:00Z", materials: [proof("p2", "POD底单.pdf"), proof("p2-image", "交接照片.jpg"), proof("p2-video", "现场视频.mp4")], status: "supplement_required",
+    ...shared, id: "AP20261128001", waybillNo: currentWaybill(1), courier: "Edgar Chiquito", courierId: "20406", handler: "Lily（质控）", submittedAt: "2026-11-26T08:00:00Z", status: "reviewing", reversalStatus: "not_required",
+    reason: "补交交接照片，申请继续审核。", materials: [proof("review-supplement", "交接照片.jpg")],
+    supplementReason: "交接证据不完整", supplementRequestedAt: "2026-11-27T08:00:00Z", supplementDueAt: "2026-11-29T08:00:00Z", supplementedAt: "2026-11-28T08:00:00Z",
+    supplementNote: "补交交接照片，申请继续审核。", supplementMaterials: [proof("review-supplement", "交接照片.jpg")],
+    events: [
+      { id: "review-supplement", title: "已补充材料", time: "2026-11-28T08:00:00Z", actor: "John Smith", note: "补交交接照片，申请继续审核。", noteLabel: "补充说明", materials: [proof("review-supplement", "交接照片.jpg")] },
+      { id: "review-request", title: "请补充材料", time: "2026-11-27T08:00:00Z", actor: "Lily（质控）", reasonType: "交接证据不完整" },
+      { id: "review-submit", title: "提交申诉", time: "2026-11-26T08:00:00Z", actor: "John Smith", note: shared.reason, noteLabel: "申诉理由", materials: [proof("review-submit", "POD底单.pdf")] },
+    ],
+  },
+  {
+    ...shared, id: "AP20261126002", waybillNo: currentWaybill(3), courier: "Edgar Chiquito", courierId: "20406", handler: "Lily（质控）", claimCents: -29333, submittedAt: "2026-11-25T20:00:00Z", materials: [proof("p2", "POD底单.pdf"), proof("p2-image", "交接照片.jpg"), proof("p2-video", "现场视频.mp4")], status: "supplement_required", reversalStatus: "not_required",
     supplementReason: "申诉材料不完整", supplementDescription: "请补充可辨认运单号与交接时间的站点监控截图。", supplementDescriptionAttachments: [proof("supplement-request-1", "补件说明附件.jpg")], supplementRequestedAt: "2026-11-30T00:00:00Z", supplementDueAt: "2026-12-02T00:00:00Z",
     supplementRemainingSeconds: 54000,
     events: [
@@ -272,7 +283,7 @@ const seededAppeals: Appeal[] = [
   {
     ...shared, id: "AP20261129001", billId: "AP2611270002", billCreatedAt: "2026-11-27T16:00:00Z", billConfirmedAt: "2026-11-27T18:00:00Z",
     waybillNo: "GFUS2611270000001", claimType: "虚假签收", courier: "Edgar Chiquito", courierId: "20406", handler: "Kevin（判责组）", claimCents: -18000,
-    submittedAt: "2026-11-29T15:00:00Z", reason: "签收记录与收件人反馈不一致，申请核查签收凭证。", materials: [proof("p8-submit", "签收凭证.jpg")], status: "supplement_required",
+    submittedAt: "2026-11-29T15:00:00Z", reason: "签收记录与收件人反馈不一致，申请核查签收凭证。", materials: [proof("p8-submit", "签收凭证.jpg")], status: "supplement_required", reversalStatus: "not_required",
     supplementReason: "签收凭证不完整", supplementRequestedAt: "2026-12-01T03:00:00Z", supplementDueAt: "2026-12-03T03:00:00Z",
     supplementRemainingSeconds: 151200,
     events: [
@@ -289,7 +300,7 @@ const seededAppeals: Appeal[] = [
     ],
   },
   {
-    ...shared, id: "AP20261126004", waybillNo: currentWaybill(5), courier: "Edgar Chiquito", courierId: "20406", handler: "Zoe（质控）", claimCents: -29333, submittedAt: "2026-11-25T19:20:00Z", materials: [proof("p4", "申诉说明.pdf")], status: "rejected",
+    ...shared, id: "AP20261126004", waybillNo: currentWaybill(5), courier: "Edgar Chiquito", courierId: "20406", handler: "Zoe（质控）", claimCents: -29333, submittedAt: "2026-11-25T19:20:00Z", materials: [proof("p4", "申诉说明.pdf")], status: "rejected", reversalStatus: "not_required",
     reviewedAt: "2026-11-26T08:40:00Z", reviewedBy: "Zoe（质控）", resultReasonType: "证据不足", resultNote: "提交材料无法证明破损发生在站点接收之前，维持原判。",
     events: [
       { id: "e7", title: "申诉不通过", time: "2026-11-26T08:40:00Z", actor: "Zoe（质控）", note: "提交材料无法证明破损发生在站点接收之前，维持原判。", noteLabel: "审核意见", reasonType: "证据不足" },
@@ -299,7 +310,7 @@ const seededAppeals: Appeal[] = [
   {
     ...shared, id: "AP20260805001", billId: "AP2608030339", billCreatedAt: "2026-08-03T13:12:04Z", billConfirmedAt: "2026-08-03T17:00:00Z",
     waybillNo: "GFUS2608030000001", courier: "Edgar Chiquito", courierId: "20406", handler: "Kevin（判责组）", claimCents: -13052,
-    submittedAt: "2026-08-05T12:00:00Z", reason: "补充站点交接监控，画面可辨认运单号和交接时间。", materials: [proof("p6-supplement", "站点监控截图.jpg")], status: "approved",
+    submittedAt: "2026-08-05T12:00:00Z", reason: "补充站点交接监控，画面可辨认运单号和交接时间。", materials: [proof("p6-supplement", "站点监控截图.jpg")], status: "approved", reversalStatus: "pending_reversal",
     supplementReason: "交接证据不完整", supplementDescription: "请补充交接现场监控截图。", supplementDescriptionAttachments: [proof("p6-request", "补件示例.jpg")],
     supplementRequestedAt: "2026-08-06T10:00:00Z", supplementDueAt: "2026-08-08T10:00:00Z", supplementedAt: "2026-08-07T08:00:00Z",
     supplementNote: "补充站点交接监控，画面可辨认运单号和交接时间。", supplementMaterials: [proof("p6-supplement", "站点监控截图.jpg")],
@@ -314,7 +325,7 @@ const seededAppeals: Appeal[] = [
   {
     ...shared, id: "AP20260729001", billId: "AP2607270306", billCreatedAt: "2026-07-27T13:12:04Z", billConfirmedAt: "2026-07-27T17:00:00Z",
     waybillNo: "GFUS2607270000001", courier: "Edgar Chiquito", courierId: "20406", handler: "Zoe（质控）", claimCents: -13334,
-    submittedAt: "2026-07-29T11:00:00Z", reason: "补交外箱照片，申请再次核对破损发生环节。", materials: [proof("p7-supplement", "外箱照片.jpg")], status: "rejected",
+    submittedAt: "2026-07-29T11:00:00Z", reason: "补交外箱照片，申请再次核对破损发生环节。", materials: [proof("p7-supplement", "外箱照片.jpg")], status: "rejected", reversalStatus: "not_required",
     supplementReason: "无法确认破损时间", supplementRequestedAt: "2026-07-30T09:00:00Z", supplementDueAt: "2026-08-01T09:00:00Z", supplementedAt: "2026-07-31T07:00:00Z",
     supplementNote: "补交外箱照片，申请再次核对破损发生环节。", supplementMaterials: [proof("p7-supplement", "外箱照片.jpg")],
     reviewedAt: "2026-08-01T12:00:00Z", reviewedBy: "Zoe（质控）", resultReasonType: "补件后证据仍不足", resultNote: "补充照片未显示交接时间，不能证明破损发生在站点接收前，维持原判。",

@@ -18,6 +18,7 @@ import { formatDateTime } from "@/lib/date-time"
 import { AppealDetailsContent, AppealStatusBadge, ReversalStatusBadge } from "./appeal-sheet"
 import { APPEAL_STATUS_LABELS, REVERSAL_STATUS_LABELS, canSupplementAppeal, formatSupplementRemaining, getMockEpssAppealDetail, queryMockEpssAppealList, type AppealListFilters } from "../model"
 import { useClaimAppeals } from "../store"
+import { useClaimAppealAccess } from "../use-access"
 
 type Filters = AppealListFilters
 const emptyFilters: Filters = { from: "", to: "", waybillNo: "", billId: "", claimType: "all", status: "all", reversalStatus: "all" }
@@ -30,10 +31,12 @@ const quickPresets = [
 
 export function ClaimAppealsPage() {
   const { organizationId } = useOrganization()
-  return <ClaimAppealsForOrganization key={organizationId} />
+  const access = useClaimAppealAccess()
+  if (!access.canQueryRead) return <Empty className="min-h-64"><EmptyHeader><EmptyTitle>无理赔申诉查询权限</EmptyTitle><EmptyDescription>请联系管理员开通页面权限。</EmptyDescription></EmptyHeader></Empty>
+  return <ClaimAppealsForOrganization key={organizationId} allowSupplement={access.canQuerySupplement} />
 }
 
-function ClaimAppealsForOrganization() {
+function ClaimAppealsForOrganization({ allowSupplement }: { allowSupplement: boolean }) {
   const { organizationId } = useOrganization()
   const timezone = useTimezone()
   const appealState = useClaimAppeals()
@@ -117,11 +120,11 @@ function ClaimAppealsForOrganization() {
           <TableCell className="hidden sm:table-cell">{appeal.claimType}</TableCell>
           <TableCell><div className="flex flex-col items-start gap-1"><AppealStatusBadge status={appeal.status} />{appeal.status === "supplement_required" && <span className="whitespace-nowrap text-xs tabular-nums text-destructive">{formatSupplementRemaining(appeal.supplementRemainingSeconds) ?? "剩余时长：—"}</span>}</div></TableCell>
           <TableCell className="hidden max-w-52 whitespace-normal sm:table-cell">{appeal.status === "approved" || appeal.status === "rejected" ? appeal.resultReasonType || "—" : "—"}</TableCell>
-          <TableCell className="hidden sm:table-cell">{appeal.status === "approved" ? <ReversalStatusBadge status={appeal.reversalStatus} /> : null}</TableCell>
-          <TableCell className="hidden tabular-nums sm:table-cell">{appeal.status === "approved" ? appeal.reversalBillId || "—" : null}</TableCell>
+          <TableCell className="hidden sm:table-cell"><ReversalStatusBadge status={appeal.reversalStatus} /></TableCell>
+          <TableCell className="hidden tabular-nums sm:table-cell">{appeal.reversalStatus === "reversed" ? appeal.reversalBillId || "—" : "—"}</TableCell>
           <TableCell className="hidden tabular-nums sm:table-cell">{formatDateTime(appeal.submittedAt, { timeZone: timezone })}</TableCell>
           <TableCell className="hidden tabular-nums sm:table-cell">{appeal.events[0] ? formatDateTime(appeal.events[0].time, { timeZone: timezone }) : "—"}</TableCell>
-          <TableCell sticky="right" className="w-40 min-w-40 text-center"><div className="mx-auto flex w-32 items-center justify-start gap-1"><Button variant="link" size="xs" onClick={() => openDetail(appeal.id)}>详情</Button>{canSupplementAppeal(appeal) && <Button variant="link" size="xs" onClick={() => openDetail(appeal.id)}>补充材料</Button>}</div></TableCell>
+          <TableCell sticky="right" className="w-40 min-w-40 text-center"><div className="mx-auto flex w-32 items-center justify-start gap-1"><Button variant="link" size="xs" onClick={() => openDetail(appeal.id)}>详情</Button>{allowSupplement && canSupplementAppeal(appeal) && <Button variant="link" size="xs" onClick={() => openDetail(appeal.id)}>补充材料</Button>}</div></TableCell>
         </TableRow>)}
         {!rows.length && <TableRow><TableCell colSpan={11}>
           <Empty className="min-h-32"><EmptyHeader><EmptyTitle>未查询到申诉记录</EmptyTitle><EmptyDescription>调整查询条件后重试。</EmptyDescription></EmptyHeader></Empty>
@@ -130,7 +133,7 @@ function ClaimAppealsForOrganization() {
     </Table>
     </div>
     {selectedAppeal && <BillsWorkspace title="理赔申诉详情" recordNoun="申诉" hideRecordHeader records={records} activeId={selectedAppeal.id} onNavigate={setSelectedAppealId} onReturn={returnToList}>
-      {() => <AppealDetailsContent key={selectedAppeal.id} appeal={selectedAppeal} timezone={timezone} presentation="workspace" />}
+      {() => <AppealDetailsContent key={selectedAppeal.id} appeal={selectedAppeal} timezone={timezone} presentation="workspace" allowSupplement={allowSupplement} />}
     </BillsWorkspace>}
   </div>
 }

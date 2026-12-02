@@ -18,11 +18,12 @@ import { useTimezone } from "@/features/preferences/timezone-store"
 import { formatDateTime } from "@/lib/date-time"
 import { cn } from "@/lib/utils"
 import { APPEAL_STATUS_LABELS, REVERSAL_STATUS_LABELS, canSupplementAppeal, createAppeal, formatRemainingDuration, formatSupplementRemaining, getMockEpssAppealDetail, getWaybillAppealAvailability, supplementAppeal, validateAppealMaterials, type Appeal, type AppealEligibility, type AppealStatus, type ReversalStatus } from "../model"
-import { queryMockEpssBillClaimDetails } from "../mock-epss-bill-claims"
+import { useClaimAppealAccess } from "../use-access"
+import { queryMockEpssBillClaimDetails, queryMockEpssSingleClaim } from "../mock-epss-bill-claims"
 import { updateClaimAppeals, useClaimAppeals } from "../store"
 import { AppealMaterials } from "./appeal-materials"
 
-export type AppealPanel = { mode: "create" | "detail"; billId: string; waybillNo: string; appealId?: string }
+export type AppealPanel = { mode: "create" | "detail"; billId: string; waybillNo: string; claimType?: string; appealId?: string }
 type RelatedDetailKind = "waybill" | "issue"
 const displayTime = (value: string | undefined, timezone: string) => value ? formatDateTime(value, { timeZone: timezone }) : "—"
 function relatedDetailCopy(kind: RelatedDetailKind, claimType: string) {
@@ -42,12 +43,11 @@ export function AppealStatusBadge({ status }: { status: AppealStatus }) {
   return <Badge size="sm" variant={status === "approved" ? "success" : status === "rejected" ? "destructive" : status === "supplement_required" ? "warning" : "secondary"}>{APPEAL_STATUS_LABELS[status]}</Badge>
 }
 
-export function ReversalStatusBadge({ status }: { status?: ReversalStatus }) {
-  if (!status) return "—"
-  return <Badge size="sm" variant={status === "reversed" ? "success" : "warning"}>{REVERSAL_STATUS_LABELS[status]}</Badge>
+export function ReversalStatusBadge({ status }: { status: ReversalStatus }) {
+  return <Badge size="sm" variant={status === "reversed" ? "success" : status === "pending_reversal" ? "warning" : "secondary"}>{REVERSAL_STATUS_LABELS[status]}</Badge>
 }
 
-export function AppealDetailsContent({ appeal, timezone, onDirtyChange, presentation = "sheet" }: { appeal: Appeal; timezone: string; onDirtyChange?: (dirty: boolean) => void; presentation?: "sheet" | "workspace" }) {
+export function AppealDetailsContent({ appeal, timezone, onDirtyChange, presentation = "sheet", allowSupplement = false }: { appeal: Appeal; timezone: string; onDirtyChange?: (dirty: boolean) => void; presentation?: "sheet" | "workspace"; allowSupplement?: boolean }) {
   const supplementRemaining = formatSupplementRemaining(appeal.supplementRemainingSeconds)
   const { organizationId } = useOrganization()
   const appealState = useClaimAppeals()
@@ -84,6 +84,7 @@ export function AppealDetailsContent({ appeal, timezone, onDirtyChange, presenta
   }
   function submitSupplement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!allowSupplement) { setSupplementError("无补充材料操作权限"); return }
     if (supplementSubmitting) return
     setSupplementSubmitting(true)
     let previewFiles: { name: string; size: number; type: string; previewUrl: string }[] = []
@@ -102,14 +103,14 @@ export function AppealDetailsContent({ appeal, timezone, onDirtyChange, presenta
       setSupplementError(cause instanceof Error ? cause.message : "提交失败，请重试")
     } finally { setSupplementSubmitting(false) }
   }
-  const canSubmitSupplement = canSupplementAppeal(appeal)
+  const canSubmitSupplement = allowSupplement && canSupplementAppeal(appeal)
   const hasSupplementReason = Boolean(appeal.supplementReason?.trim())
   const hasSupplementDescription = Boolean(appeal.supplementDescription?.trim())
   const hasSupplementDescriptionAttachments = Boolean(appeal.supplementDescriptionAttachments?.length)
   const supplementSection = appeal.status === "supplement_required" ? <section className="@container/supplement flex min-w-0 flex-col gap-3 rounded-lg border p-4" aria-labelledby="supplement-heading">
     <div className="flex flex-wrap items-center gap-3">
       <h3 id="supplement-heading" className="shrink-0 text-base font-medium">补充材料</h3>
-      <Alert variant="destructive" className="min-w-0 basis-72 flex-1 border-0 bg-transparent px-0 py-0"><AlertCircleIcon /><AlertTitle className="text-[13px] font-normal">请在剩余时间内提交补充材料。仅1次补充机会，请注意材料的完整性。</AlertTitle></Alert>
+      {allowSupplement && <Alert variant="destructive" className="min-w-0 basis-72 flex-1 border-0 bg-transparent px-0 py-0"><AlertCircleIcon /><AlertTitle className="text-[13px] font-normal">请在剩余时间内提交补充材料。仅1次补充机会，请注意材料的完整性。</AlertTitle></Alert>}
     </div>
     <div className="grid min-w-0 gap-4">
       <div className={cn("grid min-w-0 content-start gap-x-4 gap-y-3", hasSupplementReason && "@min-[380px]/supplement:grid-cols-2")}>
@@ -153,10 +154,10 @@ export function AppealDetailsContent({ appeal, timezone, onDirtyChange, presenta
             </div>
             <div><p className="mb-1 text-xs text-muted-foreground">申诉理由</p><p className="whitespace-pre-wrap break-words text-sm">{appeal.reason || "—"}</p></div>
             <AppealMaterials title="申诉材料" files={appeal.materials} />
-            {appeal.status === "approved" && <div className="grid gap-4 @min-[360px]/appeal-detail:grid-cols-2">
+            <div className="grid gap-4 @min-[360px]/appeal-detail:grid-cols-2">
               <Info label="红冲状态"><ReversalStatusBadge status={appeal.reversalStatus} /></Info>
-              <Info label="红冲账单号">{appeal.reversalBillId}</Info>
-            </div>}
+              {appeal.reversalStatus !== "not_required" && <Info label="红冲账单号">{appeal.reversalBillId}</Info>}
+            </div>
           </section>
           <section className="flex min-w-0 flex-col gap-4 border-t pt-6" aria-labelledby="claim-info-heading">
             <h3 id="claim-info-heading" className="text-base font-medium">理赔信息</h3>
@@ -215,12 +216,13 @@ export function AppealDetailsContent({ appeal, timezone, onDirtyChange, presenta
 
 function Info({ label, labelAction, children }: { label: string; labelAction?: React.ReactNode; children: React.ReactNode }) { return <div className="flex min-w-0 flex-col gap-1"><span className="flex items-center gap-1 text-xs text-muted-foreground"><span>{label}</span>{labelAction}</span><span className="break-words text-sm tabular-nums">{children || "—"}</span></div> }
 
-function AppealForm({ panel, bill, onClose, onDone, onDirtyChange }: { panel: AppealPanel; bill: NonNullable<ReturnType<typeof useBills>["bills"][number]>; onClose: () => void; onDone: (appealId: string) => void; onDirtyChange: (value: boolean) => void }) {
+function AppealForm({ panel, bill, onClose, onDone, onDirtyChange, allowCreate }: { panel: AppealPanel; bill: NonNullable<ReturnType<typeof useBills>["bills"][number]>; onClose: () => void; onDone: (appealId: string) => void; onDirtyChange: (value: boolean) => void; allowCreate: boolean }) {
   const { organizationId, organization } = useOrganization()
   const state = useClaimAppeals()
   const timezone = useTimezone()
-  const epssClaims = queryMockEpssBillClaimDetails(bill, organizationId, state.appeals, new Date().toISOString())
-  const row = epssClaims.rows.find((item) => item.id === panel.waybillNo)
+  const now = new Date().toISOString()
+  const epssClaims = queryMockEpssBillClaimDetails(bill.id, organizationId, state.appeals, now)
+  const row = queryMockEpssSingleClaim(bill.id, organizationId, state.appeals, now, panel.waybillNo, panel.claimType ?? "")
   const [note, setNote] = useState("")
   const [files, setFiles] = useState<File[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -251,6 +253,7 @@ function AppealForm({ panel, bill, onClose, onDone, onDirtyChange }: { panel: Ap
   }
   function submit(event: FormEvent) {
     event.preventDefault()
+    if (!allowCreate) { setError("无发起申诉操作权限"); return }
     if (!row) { setError("该派费账单的理赔明细下无此运单"); return }
     setSubmitting(true)
     let previewFiles: { name: string; size: number; type: string; previewUrl: string }[] = []
@@ -258,7 +261,7 @@ function AppealForm({ panel, bill, onClose, onDone, onDirtyChange }: { panel: Ap
       validateAppealMaterials(files)
       previewFiles = files.map((file) => ({ name: file.name, size: file.size, type: file.type, previewUrl: URL.createObjectURL(file) }))
       const now = new Date().toISOString()
-      const result = createAppeal(state, bill, organizationId, row.id, epssClaims.rows.map((item) => item.id), row.type, row.cents, row.driver, row.driverId, note, previewFiles, "John Smith", now)
+      const result = createAppeal(state, bill, organizationId, row.id, epssClaims.rows, row.type, row.cents, row.driver, row.driverId, note, previewFiles, "John Smith", now)
       updateClaimAppeals(() => result.state)
       toast.success("申诉已提交", { description: `申诉单号：${result.appeal.id}` })
       onDirtyChange(false); onDone(result.appeal.id)
@@ -314,6 +317,7 @@ function AppealForm({ panel, bill, onClose, onDone, onDirtyChange }: { panel: Ap
 }
 
 export function AppealSheet({ panel, onChange, onClose, onComplete }: { panel: AppealPanel | null; onChange: (next: AppealPanel) => void; onClose: () => void; onComplete?: (appealId: string) => void }) {
+  const access = useClaimAppealAccess()
   const bills = useBills()
   const state = useClaimAppeals()
   const timezone = useTimezone()
@@ -326,7 +330,7 @@ export function AppealSheet({ panel, onChange, onClose, onComplete }: { panel: A
   const title = panel.mode === "create" ? "发起理赔申诉" : "理赔申诉详情"
   function requestClose() { if (dirty) setConfirmClose(true); else onClose() }
   return <><Sheet open onOpenChange={(open) => { if (!open) requestClose() }}><SheetContent className={cn("w-full max-sm:data-[side=right]:w-full gap-0 border border-border shadow-none", panel.mode === "detail" ? "data-[side=right]:sm:w-[min(76rem,calc(100vw-3rem))] data-[side=right]:sm:max-w-[min(76rem,calc(100vw-3rem))]" : "data-[side=right]:sm:max-w-[min(60rem,calc(100vw-3rem))]")} aria-label={title}>
-    {panel.mode === "detail" && appeal ? <AppealDetailsContent key={appeal.id} appeal={appeal} timezone={timezone} onDirtyChange={setDirty} /> : bill && panel.mode === "create" ? <AppealForm key={`${panel.mode}-${panel.billId}-${panel.waybillNo}`} panel={panel} bill={bill} onClose={requestClose} onDone={(appealId) => onComplete ? onComplete(appealId) : onChange({ ...panel, mode: "detail", appealId })} onDirtyChange={setDirty} /> : <><SheetHeader><SheetTitle>{title}</SheetTitle><SheetDescription>申诉数据不存在或不属于当前 DSP。</SheetDescription></SheetHeader><div className="px-[30px]"><Button variant="outline" onClick={onClose}>返回</Button></div></>}
+    {panel.mode === "detail" && appeal ? <AppealDetailsContent key={appeal.id} appeal={appeal} timezone={timezone} onDirtyChange={setDirty} allowSupplement={access.canBillSupplement} /> : bill && panel.mode === "create" && access.canCreate ? <AppealForm key={`${panel.mode}-${panel.billId}-${panel.waybillNo}-${panel.claimType}`} panel={panel} bill={bill} onClose={requestClose} onDone={(appealId) => onComplete ? onComplete(appealId) : onChange({ ...panel, mode: "detail", appealId })} onDirtyChange={setDirty} allowCreate={access.canCreate} /> : <><SheetHeader><SheetTitle>{title}</SheetTitle><SheetDescription>{panel.mode === "create" && !access.canCreate ? "无发起申诉操作权限。" : "申诉数据不存在或不属于当前 DSP。"}</SheetDescription></SheetHeader><div className="px-[30px]"><Button variant="outline" onClick={onClose}>返回</Button></div></>}
   </SheetContent></Sheet>
     <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>放弃未提交的内容？</AlertDialogTitle><AlertDialogDescription>填写的说明和选择的材料将会丢失。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>继续填写</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => { setDirty(false); setConfirmClose(false); onClose() }}>放弃修改</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </>

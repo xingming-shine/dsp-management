@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils"
 import { useTimezone } from "@/features/preferences/timezone-store"
 import { mockSession } from "@/mocks/session"
 import { PermissionTree, PermissionPreviewTree, changePermissionGrants, effectivePermissionCodes, permissionCatalog, selectableCodes, type PermissionNode, type PermissionPlatform } from "@/features/system-management/permission-tree"
-import { initialRolePolicies, migrateOldRolePolicies, migrateV5RolePolicies, ROLE_POLICY_STORAGE_KEY, roleCatalog, superAdminRole, type Role, type RolePolicy } from "@/features/system-management/role-policy-data"
+import { initialRolePolicies, migrateOldRolePolicies, migrateV5RolePolicies, migrateV6RolePolicies, ROLE_POLICY_STORAGE_KEY, roleCatalog, superAdminRole, type Role, type RolePolicy } from "@/features/system-management/role-policy-data"
 
 type Platform = PermissionPlatform
 type AdmissionFilter = "all" | "allowed" | "blocked"
@@ -40,12 +40,13 @@ type PendingNavigation = { kind: "list" } | { kind: "role"; roleId: string } | {
 const roles: Role[] = [...roleCatalog, superAdminRole]
 const initialPolicies: Record<string, Policy> = initialRolePolicies
 const STORAGE_KEY = ROLE_POLICY_STORAGE_KEY
-const PREVIOUS_STORAGE_KEY = "dsp-system-permissions-demo-v5"
-const EARLIER_STORAGE_KEY = "dsp-system-permissions-demo-v4"
-const OLDER_STORAGE_KEY = "dsp-system-permissions-demo-v3"
-const LEGACY_STATE_KEY = "dsp-system-permissions-demo-v2"
+const PREVIOUS_STORAGE_KEY = "dsp-system-permissions-demo-v6"
+const EARLIER_STORAGE_KEY = "dsp-system-permissions-demo-v5"
+const OLDER_STORAGE_KEY = "dsp-system-permissions-demo-v4"
+const LEGACY_STATE_KEY = "dsp-system-permissions-demo-v3"
+const LEGACY_STATE_V2_KEY = "dsp-system-permissions-demo-v2"
 const LEGACY_POLICY_KEY = "dsp-system-permissions-demo-v1"
-const INITIALIZATION_VERSION = "v6-super-admin"
+const INITIALIZATION_VERSION = "v7-claim-appeal-permissions"
 const blankPolicy = (): Policy => ({ web: { login: false, grants: [] }, app: { login: false, grants: [] } })
 // Names and types from the pre-Excel demo catalog are kept only to explain
 // removals in the v4 -> v5 operation log. They are not grantable in v5.
@@ -306,14 +307,15 @@ export function PermissionsDemo() {
           if (completeHistory !== current.history) window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ policies: current.policies, history: completeHistory }))
           return
         }
-        const previousV5 = readStoredState<HistoryEntry>(window.localStorage.getItem(PREVIOUS_STORAGE_KEY))
-        const previousV4 = previousV5 ? null : readStoredState<HistoryEntry>(window.localStorage.getItem(EARLIER_STORAGE_KEY))
-        const previous = previousV5 || previousV4 ? null : readStoredState<LegacyHistoryEntry>(window.localStorage.getItem(OLDER_STORAGE_KEY)) ?? readStoredState<LegacyHistoryEntry>(window.localStorage.getItem(LEGACY_STATE_KEY))
-        const oldPolicies = previousV5?.policies ?? previousV4?.policies ?? previous?.policies ?? readLegacyPolicies(window.localStorage.getItem(LEGACY_POLICY_KEY))
-        const migratedPolicies = previousV5 ? migrateV5RolePolicies(previousV5.policies) : oldPolicies ? migrateOldRolePolicies(oldPolicies) : initialPolicies
-        const previousHistory = previousV5?.history ?? previousV4?.history ?? migrateLegacyHistory(previous?.history ?? [])
+        const previousV6 = readStoredState<HistoryEntry>(window.localStorage.getItem(PREVIOUS_STORAGE_KEY))
+        const previousV5 = previousV6 ? null : readStoredState<HistoryEntry>(window.localStorage.getItem(EARLIER_STORAGE_KEY))
+        const previousV4 = previousV6 || previousV5 ? null : readStoredState<HistoryEntry>(window.localStorage.getItem(OLDER_STORAGE_KEY))
+        const previous = previousV6 || previousV5 || previousV4 ? null : readStoredState<LegacyHistoryEntry>(window.localStorage.getItem(LEGACY_STATE_KEY)) ?? readStoredState<LegacyHistoryEntry>(window.localStorage.getItem(LEGACY_STATE_V2_KEY))
+        const oldPolicies = previousV6?.policies ?? previousV5?.policies ?? previousV4?.policies ?? previous?.policies ?? readLegacyPolicies(window.localStorage.getItem(LEGACY_POLICY_KEY))
+        const migratedPolicies = previousV6 ? migrateV6RolePolicies(previousV6.policies) : previousV5 ? migrateV6RolePolicies(migrateV5RolePolicies(previousV5.policies)) : oldPolicies ? migrateOldRolePolicies(oldPolicies) : initialPolicies
+        const previousHistory = previousV6?.history ?? previousV5?.history ?? previousV4?.history ?? migrateLegacyHistory(previous?.history ?? [])
         const migratedHistory = oldPolicies
-          ? migratePresetHistory(oldPolicies, previousHistory, migratedPolicies, previousV5 ? `超级管理员全权限初始配置（${INITIALIZATION_VERSION}）` : `Excel 角色矩阵及超级管理员全权限（${INITIALIZATION_VERSION}）`)
+          ? migratePresetHistory(oldPolicies, previousHistory, migratedPolicies, previousV6 ? `理赔申诉操作权限拆分（${INITIALIZATION_VERSION}）` : previousV5 ? `超级管理员全权限初始配置（${INITIALIZATION_VERSION}）` : `Excel 角色矩阵及超级管理员全权限（${INITIALIZATION_VERSION}）`)
           : initializeHistory(migratedPolicies, [])
         setPolicies(migratedPolicies)
         setSaved(migratedPolicies)
@@ -415,6 +417,7 @@ export function PermissionsDemo() {
     setPolicies(next)
     setSaved(next)
     setHistory(nextHistory)
+    window.dispatchEvent(new Event("dsp-role-policies-updated"))
     setWorkspaceMode(editReturnTab)
     toast.success("演示权限已保存")
   }

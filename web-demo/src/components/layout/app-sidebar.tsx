@@ -29,6 +29,7 @@ import {
   type NavigationItem,
 } from "@/config/navigation"
 import { mockSession } from "@/mocks/session"
+import { useClaimAppealAccess } from "@/features/claim-appeals/use-access"
 
 function isActive(item: NavigationItem, pathname: string): boolean {
   if (item.href === pathname) {
@@ -214,6 +215,7 @@ function NavigationGroup({
 
 export function AppSidebar() {
   const pathname = usePathname()
+  const claimAccess = useClaimAppealAccess()
   const isSystemRoute = pathname.startsWith("/system/")
 
   return (
@@ -253,17 +255,20 @@ export function AppSidebar() {
             <SidebarMenu className="gap-2">
               {primaryNavigation.map((sourceItem) => {
                 const item = flattenSingleChild(sourceItem)
+                const visibleItem = item.id === "finance" && !claimAccess.canQueryRead
+                  ? { ...item, children: item.children?.filter((child) => child.id !== "finance-claim-appeals") }
+                  : item
 
-                return item.children ? (
+                return visibleItem.children ? (
                   <NavigationGroup
-                    key={item.id}
-                    item={item}
+                    key={visibleItem.id}
+                    item={visibleItem}
                     pathname={pathname}
                   />
                 ) : (
                   <NavigationLeaf
-                    key={item.id}
-                    item={item}
+                    key={visibleItem.id}
+                    item={visibleItem}
                     pathname={pathname}
                   />
                 )

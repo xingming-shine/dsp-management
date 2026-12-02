@@ -38,9 +38,10 @@ export const permissionMatrix: Record<MatrixPlatform, PermissionMatrixRow[]> = {
     web(17, "页面", ["财务结算", "账单管理", "理赔账单"], "mock.web.excel_17", [owner, finance]),
     web(18, "页面", ["财务结算", "账单管理", "开票申请单"], "mock.web.excel_18", [owner, finance]),
     // New claim-appeal permissions have no source Excel row; 0 denotes prototype additions.
+    web(0, "操作", ["财务结算", "账单管理", "理赔账单", "发起申诉"], "finance.claim_appeals.create", [owner, finance]),
+    web(0, "操作", ["财务结算", "账单管理", "理赔账单", "补充材料"], "finance.claim_appeals.supplement", [owner, finance]),
     web(0, "页面", ["财务结算", "理赔申诉查询"], "finance.claim_appeals.read", [owner, finance]),
-    web(0, "操作", ["财务结算", "理赔申诉查询", "发起申诉"], "finance.claim_appeals.create", [owner, finance]),
-    web(0, "操作", ["财务结算", "理赔申诉查询", "补充材料"], "finance.claim_appeals.supplement", [owner, finance]),
+    web(0, "操作", ["财务结算", "理赔申诉查询", "补充材料"], "finance.claim_appeals.query.supplement", [owner, finance]),
     web(19, "页面", ["财务结算", "GOFO报价"], "mock.web.excel_19", [owner, finance]),
     web(20, "页面", ["财务结算", "DSP提现模式管理"], "mock.web.excel_20", [owner, manager, finance]),
     web(21, "页面", ["财务结算", "司机提现模式管理"], "mock.web.excel_21", [owner, manager, finance]),
