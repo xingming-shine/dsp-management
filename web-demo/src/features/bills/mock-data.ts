@@ -28,11 +28,11 @@ const deliveryBills: Bill[] = deliverySeeds.map(([id, count, deliveryCents, clai
 const claimAmounts = [-43600, -26000, -24000, -20500, -52207, -40000, -62100, -48519, -45898, -33037]
 const claimBills: Bill[] = claimIds.map((id, index) => ({ ...deliveryBills[index], id, kind: "claim", count: [4, 2, 2, 1, 3, 2, 3, 3, 2, 2][index], deliveryCents: 0, claimCents: claimAmounts[index], adjustmentCents: 0, netCents: claimAmounts[index], merged: false, historicalInvoicedCents: index === 0 || index === 3 ? 0 : Math.abs(claimAmounts[index]), logs: initialLogs(index, deliveryBills[index].status) }))
 const recentDeliveryBill: Bill = {
-  ...deliveryBills[0], id: "AP2611250001", createdAt: "2026-11-25T16:00:00Z", start: "2026-11-17", end: "2026-11-23", week: 47,
+  ...deliveryBills[0], id: "AP2611250001", createdAt: "2026-12-03T07:00:00Z", start: "2026-11-17", end: "2026-11-23", week: 47,
   count: 6, claimCents: -176000, adjustmentCents: 0, netCents: deliveryBills[0].deliveryCents - 176000, status: "confirmed", historicalInvoicedCents: 0,
   logs: [
-    { id: "recent-confirm", time: "2026-11-25T18:00:00Z", operator: "John Smith", action: "DSP确认账单" },
-    { id: "recent-create", time: "2026-11-25T16:00:00Z", operator: "系统", action: "生成账单" },
+    { id: "recent-confirm", time: "2026-12-03T07:20:00Z", operator: "John Smith", action: "DSP确认账单" },
+    { id: "recent-create", time: "2026-12-03T07:00:00Z", operator: "系统", action: "生成账单" },
   ],
 }
 function seedInvoice(bill: Bill, index: number, status: InvoiceStatus): Invoice {

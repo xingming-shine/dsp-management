@@ -25,14 +25,14 @@ const draft = (ids = ["AP2608310698"]) => ({ number: "TEST-0922", date: "2026-09
 
 test("DSP bill-list appeal hint runs from generation timestamp to its T+7 counterpart", () => {
   const bill = billById(original(), "AP2611250001")
-  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-11-25T15:59:59Z").eligible, false)
-  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-11-25T16:00:00Z").eligible, true)
-  const beforeCutoff = getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-02T15:59:00Z")
+  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-03T06:59:59Z").eligible, false)
+  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-03T07:00:00Z").eligible, true)
+  const beforeCutoff = getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-10T06:59:00Z")
   assert.equal(beforeCutoff.eligible, true)
   assert.equal(beforeCutoff.remainingSeconds, 60)
-  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-02T16:00:00Z").eligible, false)
-  assert.equal(getDspBillAppealAvailability({ ...bill, status: "pending" }, bill.dspOrgId, "2026-12-01T12:00:00Z").eligible, false)
-  assert.equal(getDspBillAppealAvailability(bill, "another-dsp", "2026-12-01T12:00:00Z").eligible, false)
+  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-10T07:00:00Z").eligible, false)
+  assert.equal(getDspBillAppealAvailability({ ...bill, status: "pending" }, bill.dspOrgId, "2026-12-04T12:00:00Z").eligible, false)
+  assert.equal(getDspBillAppealAvailability(bill, "another-dsp", "2026-12-04T12:00:00Z").eligible, false)
   const dstBill = { ...bill, createdAt: "2026-03-07T12:00:00Z" }
   assert.equal(getDspBillAppealAvailability(dstBill, bill.dspOrgId, "2026-03-14T10:59:00Z").remainingSeconds, 60)
   assert.equal(getDspBillAppealAvailability(dstBill, bill.dspOrgId, "2026-03-14T11:00:00Z").eligible, false)
