@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useSyncExternalStore } from "react"
-import { historicalAppealState, initialAppealState, refreshMockEpssAppeals, type AppealState } from "./model"
+import { initialAppealState, refreshMockEpssAppeals, type AppealState } from "./model"
 
 // Prototype-only EPSS fixture. Navigation retains edits; a full reload restores samples.
 let state = initialAppealState
@@ -11,10 +11,9 @@ function subscribe(listener: () => void) { listeners.add(listener); return () =>
 function subscribeNoop() { return () => {} }
 function getEmptyAppealState() { return emptyAppealState }
 function getAppealState() { return state }
-// Keep the static HTML independent of the browser's date-based scenario.
-function getServerAppealState() { return historicalAppealState }
+function getInitialAppealState() { return initialAppealState }
 export function useClaimAppeals(enabled = true) {
-  const snapshot = useSyncExternalStore(enabled ? subscribe : subscribeNoop, enabled ? getAppealState : getEmptyAppealState, enabled ? getServerAppealState : getEmptyAppealState)
+  const snapshot = useSyncExternalStore(enabled ? subscribe : subscribeNoop, enabled ? getAppealState : getEmptyAppealState, enabled ? getInitialAppealState : getEmptyAppealState)
   useEffect(() => {
     if (!enabled) return
     const sync = () => updateClaimAppeals((current) => refreshMockEpssAppeals(current, new Date().toISOString()))

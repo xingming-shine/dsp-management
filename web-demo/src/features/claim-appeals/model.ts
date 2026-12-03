@@ -1,5 +1,4 @@
 import type { Bill } from "../bills/model"
-import { scenarioBillId, scenarioBusinessDay, scenarioConfirmedAt, scenarioEventAt, scenarioGeneratedAt, scenarioSnapshotAt, scenarioWaybillNo } from "../bills/demo-claim-scenario"
 
 export const DEMO_DSP_ORG_ID = "org-1"
 export const CLAIM_WINDOW_MS = 168 * 60 * 60 * 1000
@@ -139,7 +138,7 @@ export function summarizeBillAppealRemainingSeconds(waybillNos: string[], eligib
   return Number.isFinite(shortest) ? shortest : undefined
 }
 
-const blockedWaybills = new Set(["GFUS2611250000006", scenarioWaybillNo(6)])
+const blockedWaybills = new Set(["GFUS2611250000006"])
 const fileLimits: Record<string, number> = {
   jpg: 10, jpeg: 10, png: 10, mp4: 100, mov: 100, pdf: 20, doc: 20, docx: 20, xls: 20, xlsx: 20,
 }
@@ -347,69 +346,4 @@ const seededAppeals: Appeal[] = [
     ],
   },
 ]
-const scenarioAppealId = (index: number) => `AP${scenarioBusinessDay.replaceAll("-", "")}${900 + index}`
-const scenarioShared = {
-  billId: scenarioBillId, dspOrgId: DEMO_DSP_ORG_ID, billCreatedAt: scenarioGeneratedAt,
-  billConfirmedAt: scenarioConfirmedAt, billConfirmationStatus: "confirmed" as const,
-  fleet: "BNA-PNS", submittedBy: "John Smith", source: "DSP管理平台" as const,
-  reason: "站点交接记录与理赔判责不一致，申请复核。",
-}
-const scenarioSubmitMaterial = proof("scenario-submit", "交接照片.jpg")
-const scenarioSupplementMaterial = proof("scenario-supplement", "补充凭证.pdf")
-const scenarioRequestAt = scenarioEventAt(0.8)
-const scenarioDueAt = new Date(Date.parse(scenarioRequestAt) + SUPPLEMENT_WINDOW_MS).toISOString()
-const scenarioAppeals: Appeal[] = [
-  {
-    ...scenarioShared, id: scenarioAppealId(1), waybillNo: scenarioWaybillNo(1), claimType: "破损", claimCents: -30000,
-    courier: "Edgar Chiquito", courierId: "20406", handler: "待分配", submittedAt: scenarioEventAt(0.2),
-    materials: [scenarioSubmitMaterial], status: "pending", reversalStatus: "not_required",
-    events: [{ id: "scenario-pending-submit", title: "提交申诉", time: scenarioEventAt(0.2), actor: "John Smith", note: scenarioShared.reason, noteLabel: "申诉理由", materials: [scenarioSubmitMaterial] }],
-  },
-  {
-    ...scenarioShared, id: scenarioAppealId(2), waybillNo: scenarioWaybillNo(2), claimType: "虚假签收", claimCents: -15000,
-    courier: "Karen Polito", courierId: "254319", handler: "Lily（质控）", submittedAt: scenarioEventAt(0.1),
-    materials: [scenarioSupplementMaterial], status: "reviewing", reversalStatus: "not_required",
-    supplementReason: "交接证据不完整", supplementRequestedAt: scenarioEventAt(0.35),
-    supplementDueAt: new Date(Date.parse(scenarioEventAt(0.35)) + SUPPLEMENT_WINDOW_MS).toISOString(),
-    supplementedAt: scenarioEventAt(0.55), supplementNote: "补充了签收凭证。", supplementMaterials: [scenarioSupplementMaterial],
-    events: [
-      { id: "scenario-reviewing-supplement", title: "已补充材料", time: scenarioEventAt(0.55), actor: "John Smith", note: "补充了签收凭证。", noteLabel: "补充说明", materials: [scenarioSupplementMaterial] },
-      { id: "scenario-reviewing-request", title: "请补充材料", time: scenarioEventAt(0.35), actor: "Lily（质控）", reasonType: "交接证据不完整" },
-      { id: "scenario-reviewing-submit", title: "提交申诉", time: scenarioEventAt(0.1), actor: "John Smith", note: scenarioShared.reason, noteLabel: "申诉理由", materials: [scenarioSubmitMaterial] },
-    ],
-  },
-  {
-    ...scenarioShared, id: scenarioAppealId(3), waybillNo: scenarioWaybillNo(3), claimType: "破损", claimCents: -30000,
-    courier: "Edgar Chiquito", courierId: "20406", handler: "Lily（质控）", submittedAt: scenarioEventAt(0.3),
-    materials: [scenarioSubmitMaterial], status: "supplement_required", reversalStatus: "not_required",
-    supplementReason: "申诉材料不完整", supplementDescription: "请补充可辨认运单号的交接照片。",
-    supplementRequestedAt: scenarioRequestAt, supplementDueAt: scenarioDueAt,
-    supplementRemainingSeconds: Math.ceil((Date.parse(scenarioDueAt) - Date.parse(scenarioSnapshotAt)) / 1000),
-    events: [
-      { id: "scenario-required-request", title: "请补充材料", time: scenarioRequestAt, actor: "Lily（质控）", note: "请补充可辨认运单号的交接照片。", noteLabel: "要求补件说明", reasonType: "申诉材料不完整" },
-      { id: "scenario-required-submit", title: "提交申诉", time: scenarioEventAt(0.3), actor: "John Smith", note: scenarioShared.reason, noteLabel: "申诉理由", materials: [scenarioSubmitMaterial] },
-    ],
-  },
-  {
-    ...scenarioShared, id: scenarioAppealId(4), waybillNo: scenarioWaybillNo(4), claimType: "虚假签收", claimCents: -30000,
-    courier: "Karen Polito", courierId: "254319", handler: "Kevin（判责组）", submittedAt: scenarioEventAt(0.25),
-    materials: [scenarioSubmitMaterial], status: "approved", reversalStatus: "pending_reversal",
-    reviewedAt: scenarioEventAt(0.7), reviewedBy: "Kevin（判责组）", resultReasonType: "证据充分、申诉成立", resultNote: "交接记录与站点监控一致。",
-    events: [
-      { id: "scenario-approved-review", title: "申诉通过", time: scenarioEventAt(0.7), actor: "Kevin（判责组）", note: "交接记录与站点监控一致。", noteLabel: "审核意见", reasonType: "证据充分、申诉成立" },
-      { id: "scenario-approved-submit", title: "提交申诉", time: scenarioEventAt(0.25), actor: "John Smith", note: scenarioShared.reason, noteLabel: "申诉理由", materials: [scenarioSubmitMaterial] },
-    ],
-  },
-  {
-    ...scenarioShared, id: scenarioAppealId(5), waybillNo: scenarioWaybillNo(5), claimType: "破损", claimCents: -30000,
-    courier: "Edgar Chiquito", courierId: "20406", handler: "Zoe（质控）", submittedAt: scenarioEventAt(0.3),
-    materials: [scenarioSubmitMaterial], status: "rejected", reversalStatus: "not_required",
-    reviewedAt: scenarioEventAt(0.75), reviewedBy: "Zoe（质控）", resultReasonType: "证据不足", resultNote: "现有照片不足以推翻原判责。",
-    events: [
-      { id: "scenario-rejected-review", title: "申诉不通过", time: scenarioEventAt(0.75), actor: "Zoe（质控）", note: "现有照片不足以推翻原判责。", noteLabel: "审核意见", reasonType: "证据不足" },
-      { id: "scenario-rejected-submit", title: "提交申诉", time: scenarioEventAt(0.3), actor: "John Smith", note: scenarioShared.reason, noteLabel: "申诉理由", materials: [scenarioSubmitMaterial] },
-    ],
-  },
-]
-export const historicalAppealState: AppealState = { appeals: seededAppeals }
-export const initialAppealState: AppealState = { appeals: [...scenarioAppeals, ...historicalAppealState.appeals] }
+export const initialAppealState: AppealState = { appeals: seededAppeals }

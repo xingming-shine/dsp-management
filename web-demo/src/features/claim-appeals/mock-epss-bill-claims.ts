@@ -1,5 +1,4 @@
 import { claimDetails, initialBillsState, type ClaimDetail } from "../bills/mock-data"
-import { scenarioBillId } from "../bills/demo-claim-scenario"
 import { getAppealEligibility, type Appeal, type AppealEligibility } from "./model"
 
 export type EpssBillClaimRow = ClaimDetail & { eligibility: AppealEligibility }
@@ -11,7 +10,7 @@ export function queryMockEpssBillClaimDetails(billId: string, dspOrgId: string, 
   if (!epssSeed) return { rows: [] as EpssBillClaimRow[], total: 0 }
   const baseRows = claimDetails(epssSeed).map((row, index) => ({ ...row, type: index % 2 ? "虚假签收" : "破损" }))
   // EPSS provides two financial claim types for one waybill in this demo bill.
-  const original = epssSeed.id === "AP2611250001" || epssSeed.id === scenarioBillId ? baseRows[1] : undefined
+  const original = epssSeed.id === "AP2611250001" ? baseRows[1] : undefined
   if (original) baseRows[1] = { ...original, cents: Math.trunc(original.cents / 2) }
   const allRows = original ? [...baseRows, { ...original, type: "破损", cents: original.cents - baseRows[1].cents }] : baseRows
   const rows = allRows.map((row) => ({
