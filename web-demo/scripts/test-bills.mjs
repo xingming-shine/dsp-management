@@ -10,13 +10,14 @@ import ts from "typescript"
 // the checks runnable with the project's existing Node + TypeScript toolchain.
 const directory = mkdtempSync(join(tmpdir(), "dsp-bills-test-"))
 const require = createRequire(import.meta.url)
-for (const [name, path] of Object.entries({ model: "src/features/bills/model.ts", "mock-data": "src/features/bills/mock-data.ts", "date-time": "src/lib/date-time.ts", export: "src/features/bills/export.ts" })) {
+for (const [name, path] of Object.entries({ model: "src/features/bills/model.ts", "mock-data": "src/features/bills/mock-data.ts", "demo-claim-scenario": "src/features/bills/demo-claim-scenario.ts", "date-time": "src/lib/date-time.ts", export: "src/features/bills/export.ts" })) {
   const source = readFileSync(resolve(path), "utf8").replace('"@/lib/date-time"', '"./date-time"')
   writeFileSync(join(directory, `${name}.js`), ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)
 }
 after(() => rmSync(directory, { recursive: true, force: true }))
 const { initialBillsState, deliveryDetails, claimDetails, adjustmentDetails } = require(join(directory, "mock-data.js"))
-const { createInvoice, changeInvoice, invoiceBalance, reviewBills, parseBillNumbers, validateAttachments, gross, getDspBillAppealAvailability } = require(join(directory, "model.js"))
+const { scenarioBillId, scenarioBusinessDay, scenarioSnapshotAt } = require(join(directory, "demo-claim-scenario.js"))
+const { createInvoice, changeInvoice, invoiceBalance, reviewBills, parseBillNumbers, validateAttachments, gross, getDspBillAppealAvailability, todayISO } = require(join(directory, "model.js"))
 const { invoicePDF, csvCell } = require(join(directory, "export.js"))
 const original = () => structuredClone(initialBillsState)
 const billById = (state, id) => state.bills.find((bill) => bill.id === id)
@@ -25,17 +26,26 @@ const draft = (ids = ["AP2608310698"]) => ({ number: "TEST-0922", date: "2026-09
 
 test("DSP bill-list appeal hint runs from generation timestamp to its T+7 counterpart", () => {
   const bill = billById(original(), "AP2611250001")
-  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-03T06:59:59Z").eligible, false)
-  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-03T07:00:00Z").eligible, true)
-  const beforeCutoff = getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-10T06:59:00Z")
+  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-11-25T15:59:59Z").eligible, false)
+  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-11-25T16:00:00Z").eligible, true)
+  const beforeCutoff = getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-02T15:59:00Z")
   assert.equal(beforeCutoff.eligible, true)
   assert.equal(beforeCutoff.remainingSeconds, 60)
-  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-10T07:00:00Z").eligible, false)
-  assert.equal(getDspBillAppealAvailability({ ...bill, status: "pending" }, bill.dspOrgId, "2026-12-04T12:00:00Z").eligible, false)
-  assert.equal(getDspBillAppealAvailability(bill, "another-dsp", "2026-12-04T12:00:00Z").eligible, false)
+  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, "2026-12-02T16:00:00Z").eligible, false)
+  assert.equal(getDspBillAppealAvailability({ ...bill, status: "pending" }, bill.dspOrgId, "2026-12-01T12:00:00Z").eligible, false)
+  assert.equal(getDspBillAppealAvailability(bill, "another-dsp", "2026-12-01T12:00:00Z").eligible, false)
   const dstBill = { ...bill, createdAt: "2026-03-07T12:00:00Z" }
   assert.equal(getDspBillAppealAvailability(dstBill, bill.dspOrgId, "2026-03-14T10:59:00Z").remainingSeconds, 60)
   assert.equal(getDspBillAppealAvailability(dstBill, bill.dspOrgId, "2026-03-14T11:00:00Z").eligible, false)
+})
+
+test("scenario bill stays in today's business date and covers the active appeal window", () => {
+  const bill = billById(original(), scenarioBillId)
+  assert.equal(initialBillsState.bills[0].id, scenarioBillId)
+  assert.equal(todayISO("America/New_York", new Date(bill.createdAt)), scenarioBusinessDay)
+  assert.equal(getDspBillAppealAvailability(bill, bill.dspOrgId, scenarioSnapshotAt).eligible, true)
+  assert.equal(claimDetails(bill).length, 8)
+  assert.ok(claimDetails(bill).every((row) => row.date >= bill.start && row.date <= bill.end))
 })
 
 test("all fixture detail counts and amounts reconcile exactly, including 220k delivery rows", () => {
