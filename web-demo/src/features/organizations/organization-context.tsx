@@ -9,6 +9,7 @@ const STORAGE_KEY = "dsp-current-organization"
 interface OrganizationContextValue {
   organizationId: string
   organization: (typeof mockSession.organizations)[number]
+  organizationReady: boolean
   setOrganizationId: (organizationId: string) => void
 }
 
@@ -22,12 +23,19 @@ function validOrganizationId(value: string | null) {
 
 export function OrganizationProvider({ children }: { children: ReactNode }) {
   const [organizationId, setOrganizationIdState] = useState(mockSession.currentOrganizationId)
+  const [organizationReady, setOrganizationReady] = useState(false)
 
   useEffect(() => {
     const syncFromLocation = () => {
       const queryValue = validOrganizationId(new URLSearchParams(window.location.search).get("org"))
-      const storedValue = validOrganizationId(window.localStorage.getItem(STORAGE_KEY))
+      let storedValue = null
+      try {
+        storedValue = validOrganizationId(window.localStorage.getItem(STORAGE_KEY))
+      } catch {
+        // The URL and bundled session remain available when storage is disabled.
+      }
       setOrganizationIdState(queryValue ?? storedValue ?? mockSession.currentOrganizationId)
+      setOrganizationReady(true)
     }
     syncFromLocation()
     window.addEventListener("popstate", syncFromLocation)
@@ -37,7 +45,11 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
   const setOrganizationId = useCallback((nextOrganizationId: string) => {
     if (!validOrganizationId(nextOrganizationId)) return
     setOrganizationIdState(nextOrganizationId)
-    window.localStorage.setItem(STORAGE_KEY, nextOrganizationId)
+    try {
+      window.localStorage.setItem(STORAGE_KEY, nextOrganizationId)
+    } catch {
+      // The selected organization is still available through state and the URL.
+    }
     const url = new URL(window.location.href)
     url.searchParams.set("org", nextOrganizationId)
     window.history.replaceState(null, "", url)
@@ -49,7 +61,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
   )
 
   return (
-    <OrganizationContext.Provider value={{ organizationId, organization, setOrganizationId }}>
+    <OrganizationContext.Provider value={{ organizationId, organization, organizationReady, setOrganizationId }}>
       {children}
     </OrganizationContext.Provider>
   )

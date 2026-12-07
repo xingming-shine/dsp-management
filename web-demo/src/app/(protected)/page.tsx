@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { Suspense } from "react"
 import type { LucideIcon } from "lucide-react"
 import {
   ArrowRightIcon,
@@ -30,6 +31,7 @@ import {
   type NavigationItem,
 } from "@/config/navigation"
 import { mockSession } from "@/mocks/session"
+import { HomeFleetReminder } from "@/features/fleet-withdrawal-reminder/home-fleet-reminder"
 import { useOrganization } from "@/features/organizations/organization-context"
 
 function countItemsByStatus(
@@ -141,6 +143,9 @@ export default function HomePage() {
                 <ArrowRightIcon data-icon="inline-end" className="ms-auto" />
               </Link>
             </Button>
+            <Suspense fallback={null}>
+              <HomeFleetReminder />
+            </Suspense>
           </CardContent>
         </Card>
       </section>

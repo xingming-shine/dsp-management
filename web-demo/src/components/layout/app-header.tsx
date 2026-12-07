@@ -284,7 +284,7 @@ export function AppHeader() {
     const organization = availableDspOrganizations.find((item) => item.id === value)
     if (!organization) return
     setOrganizationId(value)
-    router.push(`/?org=${encodeURIComponent(value)}`)
+    router.push(`/?org=${encodeURIComponent(value)}&fleetReminder=switch`)
   }
 
   async function handleLogout() {

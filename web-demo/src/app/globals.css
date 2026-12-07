@@ -346,6 +346,8 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-fleet-reminder-risk: color-mix(in oklab, var(--destructive) 80%, var(--foreground));
+  --color-fleet-reminder-tint: var(--fleet-reminder-tint);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
@@ -403,6 +405,10 @@
   --accent-foreground: var(--foreground);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
+  --fleet-reminder-tint: #ffebed;
+  --fleet-reminder-header-start: #fff7f3;
+  --fleet-reminder-header-middle: #fff0e9;
+  --fleet-reminder-header-end: #ffd8c3;
   --border: oklch(0.93 0.012 264.51);
   --input: var(--border);
   --ring: oklch(0.6971 0.2033 43.65 / 70%);
@@ -479,6 +485,10 @@
   --accent-foreground: var(--foreground);
   --destructive: oklch(0.704 0.191 22.216);
   --destructive-foreground: oklch(0.985 0 0);
+  --fleet-reminder-tint: color-mix(in oklab, var(--destructive) 18%, var(--popover));
+  --fleet-reminder-header-start: color-mix(in oklab, var(--destructive) 6%, var(--popover));
+  --fleet-reminder-header-middle: color-mix(in oklab, var(--destructive) 12%, var(--popover));
+  --fleet-reminder-header-end: color-mix(in oklab, var(--destructive) 22%, var(--popover));
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.6971 0.2033 43.65 / 70%);
@@ -860,6 +870,95 @@ html[data-withdrawal-transition]::view-transition-new(withdrawal-detail) { anima
 }
 @media (min-width: 1024px) {
   .delivery-monitor-page { height: calc(100dvh - 5.5rem); min-height: 38rem; }
+}
+
+.fleet-reminder-header {
+  background-image: linear-gradient(
+    108deg,
+    var(--fleet-reminder-header-start),
+    var(--fleet-reminder-header-middle) 56%,
+    var(--fleet-reminder-header-end)
+  );
+}
+
+.fleet-reminder-artwork {
+  --siren-center-x: 45%;
+  --siren-center-y: 43%;
+}
+
+.fleet-reminder-artwork > img {
+  position: absolute;
+  height: auto;
+}
+
+.fleet-reminder-artwork > .fleet-reminder-artwork__ground-glow {
+  left: 1%;
+  top: 75%;
+  width: 96%;
+  height: 24%;
+}
+
+.fleet-reminder-artwork__pulse-halo,
+.fleet-reminder-artwork__siren {
+  left: var(--siren-center-x);
+  top: var(--siren-center-y);
+}
+
+.fleet-reminder-artwork__pulse-halo {
+  width: 60%;
+  translate: -50% -50%;
+  opacity: 0.62;
+}
+
+.fleet-reminder-artwork__siren {
+  width: 51.5%;
+  /* Match the visible dome's center inside the transparent PNG to the halo. */
+  translate: -51.5% -41.7%;
+}
+
+.fleet-reminder-artwork__wave-left {
+  --wave-travel: -12%;
+  left: 4%;
+  top: 7%;
+  width: 19%;
+}
+
+.fleet-reminder-artwork__wave-right {
+  --wave-travel: 12%;
+  left: 67%;
+  top: 11%;
+  width: 16.5%;
+}
+
+.fleet-reminder-artwork__parcels {
+  left: 56%;
+  top: 51%;
+  width: 35%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fleet-reminder-artwork__pulse-halo {
+    animation: fleet-reminder-halo 1.2s ease-out infinite;
+  }
+
+  .fleet-reminder-artwork__wave-left,
+  .fleet-reminder-artwork__wave-right {
+    animation: fleet-reminder-wave 1.2s ease-out infinite;
+  }
+
+  .fleet-reminder-artwork__wave-right { animation-delay: -0.13s; }
+}
+
+@keyframes fleet-reminder-halo {
+  0% { transform: scale(0.88); opacity: 0.22; }
+  32% { opacity: 0.78; }
+  100% { transform: scale(1.12); opacity: 0; }
+}
+
+@keyframes fleet-reminder-wave {
+  0% { transform: translate(0, 0) scale(0.92); opacity: 0.3; }
+  38% { opacity: 0.95; }
+  100% { transform: translate(var(--wave-travel), -10%) scale(1.05); opacity: 0.08; }
 }
 
 /* GOFO login design demo. All visual rules stay local to this preview. */

@@ -1,7 +1,8 @@
 "use client"
 
 import { useState, type FormEvent } from "react"
-import { EyeIcon, EyeOffIcon, RefreshCwIcon } from "lucide-react"
+import { EyeIcon, EyeOffIcon, LogInIcon, RefreshCwIcon } from "lucide-react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 
 import { Button } from "@/components/ui/button"
@@ -10,6 +11,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { demoLoginHomeHref } from "@/features/login/demo-navigation"
 
 type Locale = "zh" | "en" | "es"
 type ErrorKey = "phone" | "password" | "captcha" | "consent"
@@ -27,6 +29,7 @@ const copy = {
     captchaPlaceholder: "请输入验证码",
     remember: "记住密码",
     submit: "登录",
+    demoLogin: "一键演示登录",
     consentStart: "我已阅读并同意",
     terms: "《服务条款》",
     consentMiddle: "和",
@@ -52,6 +55,7 @@ const copy = {
     captchaPlaceholder: "Enter the code",
     remember: "Remember me",
     submit: "Sign in",
+    demoLogin: "One-click demo sign-in",
     consentStart: "I have read and agree to the",
     terms: "Terms of Service",
     consentMiddle: "and",
@@ -77,6 +81,7 @@ const copy = {
     captchaPlaceholder: "Introduzca el código",
     remember: "Recordarme",
     submit: "Iniciar sesión",
+    demoLogin: "Acceso de demostración",
     consentStart: "He leído y acepto los",
     terms: "Términos de servicio",
     consentMiddle: "y la",
@@ -124,7 +129,7 @@ export function LoginDemo() {
     setErrors(nextErrors)
     setStatus(null)
     if (!Object.values(nextErrors).some(Boolean)) {
-      router.replace("/")
+      router.replace(demoLoginHomeHref())
     }
   }
 
@@ -168,6 +173,12 @@ export function LoginDemo() {
             <p>{t.subtitle}</p>
             <span>{t.system}</span>
           </div>
+
+          <Button variant="outline" className="mt-3 self-start" asChild>
+            <Link href={demoLoginHomeHref()} replace>
+              <LogInIcon data-icon="inline-start" />{t.demoLogin}
+            </Link>
+          </Button>
 
           <form className="login-demo__form" noValidate onSubmit={handleSubmit}>
             <FieldGroup>
