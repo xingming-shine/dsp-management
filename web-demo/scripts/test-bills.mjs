@@ -10,18 +10,29 @@ import ts from "typescript"
 // the checks runnable with the project's existing Node + TypeScript toolchain.
 const directory = mkdtempSync(join(tmpdir(), "dsp-bills-test-"))
 const require = createRequire(import.meta.url)
-for (const [name, path] of Object.entries({ model: "src/features/bills/model.ts", "mock-data": "src/features/bills/mock-data.ts", "date-time": "src/lib/date-time.ts", export: "src/features/bills/export.ts" })) {
+for (const [name, path] of Object.entries({ model: "src/features/bills/model.ts", "mock-data": "src/features/bills/mock-data.ts", "demo-fixture": "src/features/bills/demo-fixture.ts", "date-time": "src/lib/date-time.ts", export: "src/features/bills/export.ts" })) {
   const source = readFileSync(resolve(path), "utf8").replace('"@/lib/date-time"', '"./date-time"')
   writeFileSync(join(directory, `${name}.js`), ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)
 }
 after(() => rmSync(directory, { recursive: true, force: true }))
 const { initialBillsState, deliveryDetails, claimDetails, adjustmentDetails } = require(join(directory, "mock-data.js"))
+const { demoBillId, demoDayAt } = require(join(directory, "demo-fixture.js"))
 const { createInvoice, changeInvoice, invoiceBalance, reviewBills, parseBillNumbers, validateAttachments, gross, getDspBillAppealAvailability } = require(join(directory, "model.js"))
 const { invoicePDF, csvCell } = require(join(directory, "export.js"))
 const original = () => structuredClone(initialBillsState)
 const billById = (state, id) => state.bills.find((bill) => bill.id === id)
 const now = "2026-09-22T12:00:00Z"
 const draft = (ids = ["AP2608310698"]) => ({ number: "TEST-0922", date: "2026-09-22", phone: "+1 (615) 555-0100", note: "test", bankId: "chase", billIds: ids })
+
+test("rolling demo bill stays confirmed and appealable on the current demo day", () => {
+  const active = billById(initialBillsState, demoBillId)
+  assert.ok(active)
+  assert.equal(active.kind, "delivery")
+  assert.equal(active.status, "confirmed")
+  assert.equal(claimDetails(active).length, 9)
+  assert.ok(getDspBillAppealAvailability(active, active.dspOrgId, new Date().toISOString()).eligible)
+  assert.ok(!getDspBillAppealAvailability(active, active.dspOrgId, demoDayAt(5)).eligible)
+})
 
 test("DSP bill-list appeal hint runs from generation timestamp to its T+7 counterpart", () => {
   const bill = billById(original(), "AP2611250001")

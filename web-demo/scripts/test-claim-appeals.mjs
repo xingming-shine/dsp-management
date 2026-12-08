@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { appealDeadline, canSupplementAppeal, createAppeal, expireSupplementRequests, formatRemainingDuration, formatSupplementRemaining, getAppealEligibility, getMockEpssAppealDetail, initialAppealState, queryMockEpssAppealList, refreshMockEpssAppeals, summarizeBillAppealAvailability, summarizeBillAppealRemainingSeconds, supplementAppeal, validateAppealMaterials } from "../src/features/claim-appeals/model.ts"
+import { demoBillId, demoDayAt, demoWaybill } from "../src/features/bills/demo-fixture.ts"
 
 const bill = { id: "AP2611250001", kind: "delivery", dspOrgId: "org-1", createdAt: "2026-11-25T16:00:00Z", status: "confirmed", fleet: "BNA-PNS", logs: [{ action: "DSP确认账单", time: "2026-11-25T18:00:00Z" }] }
 const waybill = "GFUS2611250000001"
@@ -142,23 +143,24 @@ test("seeded appeals include one successful and one failed review after a single
   }
 })
 
-test("seeded supplement requests cover filled and omitted optional quality-control fields", () => {
-  const pendingSupplements = initialAppealState.appeals.filter((appeal) => appeal.status === "supplement_required")
+test("current EPSS fixtures keep both supplement requests within 48 hours and cover optional fields", () => {
+  const fixtureNow = new Date().toISOString()
+  const active = initialAppealState.appeals.filter((appeal) => appeal.billId === demoBillId)
+  const pendingSupplements = active.filter((appeal) => appeal.status === "supplement_required")
   assert.equal(pendingSupplements.length, 2)
-  const fixtureNow = "2026-12-01T09:00:00Z"
   const refreshed = refreshMockEpssAppeals(initialAppealState, fixtureNow)
   for (const appeal of pendingSupplements) {
     assert.equal(Date.parse(appeal.supplementDueAt) - Date.parse(appeal.supplementRequestedAt), 48 * 3600 * 1000)
     assert.ok(Date.parse(appeal.supplementRequestedAt) <= Date.parse(fixtureNow))
     const remaining = refreshed.appeals.find((item) => item.id === appeal.id)?.supplementRemainingSeconds
-    assert.ok(remaining > 0 && remaining < 48 * 3600)
-    assert.equal(appeal.supplementRemainingSeconds, remaining)
+    assert.ok(remaining > 0 && remaining <= 48 * 3600)
+    assert.ok(Math.abs(appeal.supplementRemainingSeconds - remaining) <= 2)
     assert.equal(appeal.events[0].time, appeal.supplementRequestedAt)
+    assert.ok(appeal.events.every((event) => Date.parse(event.time) <= Date.parse(fixtureNow)))
   }
-  const filled = pendingSupplements.find((appeal) => appeal.id === "AP20261126002")
-  const omitted = pendingSupplements.find((appeal) => appeal.id === "AP20261129001")
-  assert.equal(omitted.supplementRemainingSeconds, 42 * 3600)
-  assert.equal(formatSupplementRemaining(omitted.supplementRemainingSeconds), "剩余时长：42小时")
+  const filled = pendingSupplements.find((appeal) => appeal.waybillNo === demoWaybill(4))
+  const omitted = pendingSupplements.find((appeal) => appeal.waybillNo === demoWaybill(5))
+  assert.ok(formatSupplementRemaining(omitted.supplementRemainingSeconds)?.startsWith("剩余时长："))
   assert.ok(filled?.supplementDescription)
   assert.ok(filled?.supplementDescriptionAttachments?.length)
   assert.ok(omitted?.supplementReason)
@@ -168,8 +170,29 @@ test("seeded supplement requests cover filled and omitted optional quality-contr
   assert.equal(omitted.events[0].materials, undefined)
   const filters = { from: "", to: "", waybillNo: "", billId: "", claimType: "all", status: "all", reversalStatus: "all" }
   const list = queryMockEpssAppealList(initialAppealState, "org-1", filters, "America/New_York")
-  assert.equal(list.total, 9)
+  assert.equal(list.total, initialAppealState.appeals.length)
   assert.equal(list.quickCounts.supplement_required, 2)
+  assert.ok(active.some((appeal) => appeal.status === "pending"))
+  assert.ok(active.some((appeal) => appeal.status === "reviewing"))
+  assert.ok(active.some((appeal) => appeal.status === "approved" && appeal.reversalStatus === "pending_reversal"))
+  assert.ok(active.some((appeal) => appeal.status === "rejected"))
+  const afterDeadline = refreshMockEpssAppeals(initialAppealState, demoDayAt(1, 23.5))
+  assert.equal(afterDeadline.appeals.filter((appeal) => appeal.billId === demoBillId && appeal.status === "supplement_required").length, 1)
+  const afterBothDeadlines = refreshMockEpssAppeals(initialAppealState, demoDayAt(2, 1))
+  assert.equal(afterBothDeadlines.appeals.filter((appeal) => appeal.billId === demoBillId && appeal.status === "supplement_required").length, 0)
+})
+
+test("current bill's EPSS waybills expose start, blocked, and existing appeal scenarios", () => {
+  const active = { id: demoBillId, kind: "delivery", dspOrgId: "org-1", createdAt: demoDayAt(-3, 12), status: "confirmed" }
+  const rows = Array.from({ length: 9 }, (_, index) => ({ id: demoWaybill(index + 1), type: index % 2 ? "虚假签收" : "破损" }))
+  const at = new Date().toISOString()
+  assert.equal(getAppealEligibility(active, "org-1", rows[0].id, rows[0].type, rows, initialAppealState.appeals, at).canAppeal, true)
+  assert.equal(getAppealEligibility(active, "org-1", rows[1].id, rows[1].type, rows, initialAppealState.appeals, at).reasonCode, "EPSS_RULE_BLOCKED")
+  for (const row of rows.slice(2, 8)) {
+    const result = getAppealEligibility(active, "org-1", row.id, row.type, rows, initialAppealState.appeals, at)
+    assert.equal(result.reasonCode, "ALREADY_APPEALED")
+    assert.equal(result.appeal.waybillNo, row.id)
+  }
 })
 
 test("every seeded appeal has a reversal status, including pending appeals", () => {
@@ -182,9 +205,9 @@ test("every seeded appeal has a reversal status, including pending appeals", () 
   }
   const filters = { from: "", to: "", waybillNo: "", billId: "", claimType: "all", status: "all", reversalStatus: "not_required" }
   const filtered = queryMockEpssAppealList(initialAppealState, "org-1", filters, "America/New_York")
-  assert.equal(filtered.total, 6)
+  assert.equal(filtered.total, appeals.filter((appeal) => appeal.reversalStatus === "not_required").length)
   assert.ok(filtered.rows.every((appeal) => ["pending", "supplement_required", "reviewing", "rejected"].includes(appeal.status)))
-  assert.equal(queryMockEpssAppealList(initialAppealState, "org-1", { ...filters, reversalStatus: "all" }, "America/New_York").quickCounts.pending_reversal, 2)
+  assert.equal(queryMockEpssAppealList(initialAppealState, "org-1", { ...filters, reversalStatus: "all" }, "America/New_York").quickCounts.pending_reversal, 3)
 })
 
 test("EPSS reversal status is independent from appeal approval and supports DSP-scoped filtering", () => {

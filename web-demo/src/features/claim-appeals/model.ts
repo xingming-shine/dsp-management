@@ -1,4 +1,5 @@
 import type { Bill } from "../bills/model"
+import { demoBillId, demoDay, demoDayAt, demoWaybill } from "../bills/demo-fixture.ts"
 
 export const DEMO_DSP_ORG_ID = "org-1"
 export const CLAIM_WINDOW_MS = 168 * 60 * 60 * 1000
@@ -138,7 +139,7 @@ export function summarizeBillAppealRemainingSeconds(waybillNos: string[], eligib
   return Number.isFinite(shortest) ? shortest : undefined
 }
 
-const blockedWaybills = new Set(["GFUS2611250000006"])
+const blockedWaybills = new Set(["GFUS2611250000006", demoWaybill(2)])
 const fileLimits: Record<string, number> = {
   jpg: 10, jpeg: 10, png: 10, mp4: 100, mov: 100, pdf: 20, doc: 20, docx: 20, xls: 20, xlsx: 20,
 }
@@ -346,4 +347,76 @@ const seededAppeals: Appeal[] = [
     ],
   },
 ]
-export const initialAppealState: AppealState = { appeals: seededAppeals }
+const activeDemoAppealId = (index: number) => `AP${demoDay.replaceAll("-", "")}${String(900 + index)}`
+const activeDemoShared = {
+  billId: demoBillId,
+  dspOrgId: DEMO_DSP_ORG_ID,
+  billCreatedAt: demoDayAt(-3, 12),
+  billConfirmedAt: demoDayAt(-3, 14),
+  billConfirmationStatus: "confirmed" as const,
+  fleet: "BNA-PNS",
+  submittedBy: "John Smith",
+  source: "DSP管理平台" as const,
+  reason: "站点交接记录与理赔判定不一致，申请复核。",
+  reversalStatus: "not_required" as const,
+}
+function activeDemoAppeal(index: number, status: AppealStatus, options: Partial<Appeal> = {}): Appeal {
+  const id = activeDemoAppealId(index)
+  const submittedAt = demoDayAt(-2, 16)
+  const materials = [proof(`${id}-initial`, "交接照片.jpg")]
+  return {
+    ...activeDemoShared, id, waybillNo: demoWaybill(index),
+    claimType: index % 2 ? "破损" : "虚假签收", claimCents: -20000,
+    courier: index % 2 ? "Edgar Chiquito" : "Karen Polito",
+    courierId: index % 2 ? "20406" : "254319",
+    handler: index % 2 ? "Kevin（判责组）" : "Lily（质控）",
+    submittedAt, materials, status,
+    events: [{ id: `${id}-submit`, title: "提交申诉", time: submittedAt, actor: "John Smith", note: activeDemoShared.reason, noteLabel: "申诉理由", materials }],
+    ...options,
+  }
+}
+const activeDemoAppeals: Appeal[] = [
+  activeDemoAppeal(3, "pending"),
+  activeDemoAppeal(4, "supplement_required", {
+    supplementReason: "交接证据不完整", supplementDescription: "请补充可辨认运单号与交接时间的站点监控截图。",
+    supplementDescriptionAttachments: [proof("active-request-detail", "补件说明附件.jpg")],
+    supplementRequestedAt: demoDayAt(-1, 23), supplementDueAt: demoDayAt(1, 23),
+    events: [
+      { id: "active-request-detail", title: "请补充材料", time: demoDayAt(-1, 23), actor: "Lily（质控）", reasonType: "交接证据不完整", note: "请补充可辨认运单号与交接时间的站点监控截图。", noteLabel: "要求补件说明", materials: [proof("active-request-detail", "补件说明附件.jpg")] },
+      { id: "active-submit-detail", title: "提交申诉", time: demoDayAt(-2, 16), actor: "John Smith", note: activeDemoShared.reason, noteLabel: "申诉理由", materials: [proof("active-4", "交接照片.jpg")] },
+    ],
+  }),
+  activeDemoAppeal(5, "supplement_required", {
+    supplementReason: "签收凭证不完整", supplementRequestedAt: demoDayAt(0), supplementDueAt: demoDayAt(2),
+    events: [
+      { id: "active-request-simple", title: "请补充材料", time: demoDayAt(0), actor: "Kevin（判责组）", reasonType: "签收凭证不完整" },
+      { id: "active-submit-simple", title: "提交申诉", time: demoDayAt(-2, 16), actor: "John Smith", note: activeDemoShared.reason, noteLabel: "申诉理由", materials: [proof("active-5", "签收凭证.jpg")] },
+    ],
+  }),
+  activeDemoAppeal(6, "reviewing", {
+    supplementReason: "交接证据不完整", supplementRequestedAt: demoDayAt(-2, 22), supplementDueAt: demoDayAt(0, 22),
+    supplementedAt: demoDayAt(-1, 8), supplementNote: "已补充站点监控截图。", supplementMaterials: [proof("active-review-supplement", "站点监控截图.jpg")],
+    reason: "已补充站点监控截图。", materials: [proof("active-review-supplement", "站点监控截图.jpg")],
+    events: [
+      { id: "active-review-supplement", title: "已补充材料", time: demoDayAt(-1, 8), actor: "John Smith", note: "已补充站点监控截图。", noteLabel: "补充说明", materials: [proof("active-review-supplement", "站点监控截图.jpg")] },
+      { id: "active-review-request", title: "请补充材料", time: demoDayAt(-2, 22), actor: "Lily（质控）", reasonType: "交接证据不完整" },
+      { id: "active-review-submit", title: "提交申诉", time: demoDayAt(-2, 16), actor: "John Smith", note: activeDemoShared.reason, noteLabel: "申诉理由", materials: [proof("active-review-submit", "交接照片.jpg")] },
+    ],
+  }),
+  activeDemoAppeal(7, "approved", {
+    reversalStatus: "pending_reversal", reviewedAt: demoDayAt(-1, 12), reviewedBy: "Kevin（判责组）", resultReasonType: "证据充分", resultNote: "交接记录与监控一致，申诉成立。",
+    events: [
+      { id: "active-approved", title: "申诉通过", time: demoDayAt(-1, 12), actor: "Kevin（判责组）", note: "交接记录与监控一致，申诉成立。", noteLabel: "审核意见", reasonType: "证据充分" },
+      { id: "active-approved-submit", title: "提交申诉", time: demoDayAt(-2, 16), actor: "John Smith", note: activeDemoShared.reason, noteLabel: "申诉理由", materials: [proof("active-7", "交接照片.jpg")] },
+    ],
+  }),
+  activeDemoAppeal(8, "rejected", {
+    reviewedAt: demoDayAt(-1, 14), reviewedBy: "Zoe（质控）", resultReasonType: "证据不足", resultNote: "现有材料不能证明原判定有误。",
+    events: [
+      { id: "active-rejected", title: "申诉不通过", time: demoDayAt(-1, 14), actor: "Zoe（质控）", note: "现有材料不能证明原判定有误。", noteLabel: "审核意见", reasonType: "证据不足" },
+      { id: "active-rejected-submit", title: "提交申诉", time: demoDayAt(-2, 16), actor: "John Smith", note: activeDemoShared.reason, noteLabel: "申诉理由", materials: [proof("active-8", "交接照片.jpg")] },
+    ],
+  }),
+]
+export const historicalAppealState: AppealState = { appeals: seededAppeals }
+export const initialAppealState: AppealState = refreshMockEpssAppeals({ appeals: [...activeDemoAppeals, ...historicalAppealState.appeals] }, new Date().toISOString())

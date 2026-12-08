@@ -1,4 +1,5 @@
 import { BANKS, COMPANY, type AuditLog, type Bill, type BillsState, type Invoice, type InvoiceStatus } from "./model"
+import { demoBillId, demoDay, demoDayAt } from "./demo-fixture"
 
 const deliverySeeds = [
   ["AP2608310698", 19240, 3370022, -26000, -15400], ["AP2608240599", 19873, 3362997, -43600, -23232],
@@ -35,6 +36,27 @@ const recentDeliveryBill: Bill = {
     { id: "recent-create", time: "2026-11-25T16:00:00Z", operator: "系统", action: "生成账单" },
   ],
 }
+function isoWeek(day: string) {
+  const date = new Date(`${day}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7))
+  const yearStart = Date.UTC(date.getUTCFullYear(), 0, 1)
+  return Math.ceil(((date.getTime() - yearStart) / 86400000 + 1) / 7)
+}
+const activeDemoBill: Bill = {
+  ...recentDeliveryBill,
+  id: demoBillId,
+  createdAt: demoDayAt(-3, 12),
+  start: shiftDate(demoDay, -10),
+  end: shiftDate(demoDay, -4),
+  week: isoWeek(shiftDate(demoDay, -4)),
+  count: 9,
+  claimCents: -180000,
+  netCents: recentDeliveryBill.deliveryCents - 180000,
+  logs: [
+    { id: "active-demo-confirm", time: demoDayAt(-3, 14), operator: "John Smith", action: "DSP确认账单" },
+    { id: "active-demo-create", time: demoDayAt(-3, 12), operator: "系统", action: "生成账单" },
+  ],
+}
 function seedInvoice(bill: Bill, index: number, status: InvoiceStatus): Invoice {
   const day = shiftDate(bill.end, 2)
   const now = `${day}T18:40:00Z`
@@ -47,7 +69,8 @@ const invoices = deliveryBills.slice(1).map((bill, index) => seedInvoice(bill, i
 const voidInvoice = { ...seedInvoice(deliveryBills[2], 11, "void"), id: "FA2608180472", number: "FCPNS26080003", logs: [{ id: "void-old", time: "2026-08-19T15:00:00Z", operator: "John Smith", action: "作废开票申请", note: "发票号填写错误，已释放开票金额。" }] }
 const reversedInvoice = { ...seedInvoice(deliveryBills[3], 12, "reversed"), id: "FA2609100003", number: "FCPNS26090003", originalId: invoices[2].id, netCents: -deliveryBills[3].netCents, lines: [{ billId: deliveryBills[3].id, netCents: -deliveryBills[3].netCents, taxCents: 0 }], date: "2026-09-10", createdAt: "2026-09-10T20:08:22Z", createdBy: "李财务", logs: [{ id: "reversed", time: "2026-09-10T20:08:22Z", operator: "李财务", action: "生成负数冲销记录", note: "原申请单的冲销流程处理中，DSP只读跟踪。" }] }
 invoices[2].reversalId = reversedInvoice.id
-export const initialBillsState: BillsState = { bills: [recentDeliveryBill, ...deliveryBills, ...claimBills], invoices: [reversedInvoice, seedInvoice(claimBills[0], 13, "pending"), ...invoices, voidInvoice].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }
+export const historicalBillsState: BillsState = { bills: [recentDeliveryBill, ...deliveryBills, ...claimBills], invoices: [reversedInvoice, seedInvoice(claimBills[0], 13, "pending"), ...invoices, voidInvoice].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }
+export const initialBillsState: BillsState = { ...historicalBillsState, bills: [activeDemoBill, ...historicalBillsState.bills] }
 
 export type DeliveryDetail = { id: string; city: string; state: string; zip: string; hub: string; fleet: string; route: string; signType: string; driver: string; driverId: string; checkIn: string; outbound: string; signedAt: string; samePoint: number; firstId: string; kg: number; cents: number }
 export type ClaimDetail = { id: string; date: string; driver: string; driverId: string; zip: string; type: string; declaredCents: number; kg: number; confirmedDate: string; cents: number }
@@ -66,8 +89,8 @@ export function deliveryDetails(bill: Bill): DeliveryDetail[] {
   })
 }
 export function claimDetails(bill: Bill): ClaimDetail[] {
-  const count = bill.id === "AP2611250001" ? 6 : bill.id === "AP2608100610" ? 1 : bill.kind === "claim" ? bill.count : Math.max(1, Math.ceil(Math.abs(bill.claimCents) / 15000))
-  return Array.from({ length: bill.claimCents ? count : 0 }, (_, i) => ({ id: bill.id === "AP2608100610" && i === 0 ? "GFUS2611250000004" : `GFUS${bill.id.slice(2, 8)}${String(i + 1).padStart(7, "0")}`, date: shiftDate(bill.end, -i - 2), driver: i % 2 ? "Karen Polito" : "Edgar Chiquito", driverId: i % 2 ? "254319" : "20406", zip: i % 2 ? "37203" : "37205", type: i % 2 ? "丢失" : "破损件", declaredCents: 18000 + i * 2500, kg: 0.86 + i * 0.2, confirmedDate: shiftDate(bill.end, -i), cents: distribute(bill.claimCents, count, i) }))
+  const count = bill.id === demoBillId ? 9 : bill.id === "AP2611250001" ? 6 : bill.id === "AP2608100610" ? 1 : bill.kind === "claim" ? bill.count : Math.max(1, Math.ceil(Math.abs(bill.claimCents) / 15000))
+  return Array.from({ length: bill.claimCents ? count : 0 }, (_, i) => ({ id: bill.id === "AP2608100610" && i === 0 ? "GFUS2611250000004" : `GFUS${bill.id.slice(2, 8)}${String(i + 1).padStart(7, "0")}`, date: shiftDate(bill.end, bill.id === demoBillId ? -(i % 6) : -i - 2), driver: i % 2 ? "Karen Polito" : "Edgar Chiquito", driverId: i % 2 ? "254319" : "20406", zip: i % 2 ? "37203" : "37205", type: i % 2 ? "丢失" : "破损件", declaredCents: 18000 + i * 2500, kg: 0.86 + i * 0.2, confirmedDate: shiftDate(bill.end, bill.id === demoBillId ? -(i % 6) : -i), cents: distribute(bill.claimCents, count, i) }))
 }
 export function adjustmentDetails(bill: Bill): AdjustmentDetail[] {
   if (!bill.adjustmentCents) return []
