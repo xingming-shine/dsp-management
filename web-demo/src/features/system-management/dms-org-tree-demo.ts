@@ -53,6 +53,20 @@ export async function loadDemoDmsOrgTree(): Promise<DmsOrgSnapshot> {
   return { version: "demo-dms-2026-11-23", syncedAt: new Date().toISOString(), nodes: demoNodes.map((node) => ({ ...node })) }
 }
 
+export function scopeDmsOrgTree(snapshot: DmsOrgSnapshot, dspIds: string[]): DmsOrgSnapshot {
+  const byId = new Map(snapshot.nodes.map((node) => [node.id, node]))
+  const included = new Set<string>()
+  for (const id of dspIds) {
+    let node = byId.get(id)
+    if (node?.type !== "dsp") continue
+    while (node && !included.has(node.id)) {
+      included.add(node.id)
+      node = node.parentId ? byId.get(node.parentId) : undefined
+    }
+  }
+  return { ...snapshot, nodes: snapshot.nodes.filter((node) => included.has(node.id)) }
+}
+
 export function invalidDspIds(ids: string[], snapshot: DmsOrgSnapshot | null): string[] {
   if (!snapshot) return ids
   const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]))

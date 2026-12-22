@@ -1,0 +1,54 @@
+import type { DemoCatalog } from "./demo-types"
+import type { FeedbackQuery } from "./feedback"
+
+export const MESSAGE_DEMO_URL = "/api/demo/message-center"
+export const MESSAGE_DEMO_UPDATED = "dsp-message-demo-updated"
+
+export async function downloadFeedback(query: FeedbackQuery, timeZone: string, userId?: string) {
+  const response = await fetch(MESSAGE_DEMO_URL, {
+    method: "POST",
+    signal: AbortSignal.timeout(60_000),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "export-feedback", query, timeZone, userId }),
+  })
+  if (!response.ok) {
+    const result = await response.json().catch(() => null)
+    throw new Error(result?.error || "导出失败，请重试")
+  }
+  const name = response.headers.get("Content-Disposition")?.split("filename*=UTF-8''")[1]
+  const count = Number(response.headers.get("X-Feedback-Count"))
+  if (!name || !count) throw new Error("导出失败，请重试")
+  const link = document.createElement("a")
+  link.download = decodeURIComponent(name)
+  link.href = URL.createObjectURL(await response.blob())
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 30_000)
+  return count
+}
+
+export function fleetName(catalog: DemoCatalog, id: string) {
+  return catalog.fleets.find((fleet) => fleet.id === id)?.name ?? id
+}
+
+export function inboxLink(id: string) {
+  return `/message-center?${new URLSearchParams({ org: id })}`
+}
+
+export async function demoRequest<T>(query: Record<string, string>, body?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`${MESSAGE_DEMO_URL}?${new URLSearchParams(query)}`, {
+    cache: "no-store",
+    signal,
+    ...(body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  })
+  const result = await response.json()
+  if (!response.ok) throw new Error(result.error ?? "消息中心演示服务暂时不可用。")
+  return result as T
+}
+
+export async function runDemoAction<T = unknown>(body: Record<string, unknown>) {
+  const result = await demoRequest<T>({}, body)
+  window.dispatchEvent(new Event(MESSAGE_DEMO_UPDATED))
+  return result
+}

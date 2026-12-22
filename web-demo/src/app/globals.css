@@ -370,6 +370,33 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* The simulated phone keeps the App's light palette inside either admin theme. */
+.message-app-preview {
+  --app-card: #fff;
+  --app-sender: #050505;
+  --app-body: #69717c;
+  --app-muted: #697484;
+  --app-secondary: #586473;
+  --app-unread: #d41f2a;
+  --app-line: #e6e9ee;
+  --app-action: #c94d00;
+  --app-chart: #fc4c02;
+  --app-metric: color-mix(in srgb, var(--app-chart) 3%, transparent);
+  --app-inset: #f1f3f5;
+  --app-driver: #344250;
+  background: #f4f5f7;
+  color: #202124;
+  border-color: var(--app-line);
+}
+
+:root, .message-app-preview {
+  --announcement-gray: #536174;
+  --announcement-red: #b42318;
+  --announcement-orange: #9a4409;
+  --announcement-blue: #1859b6;
+  --announcement-green: #177247;
+}
+
 :root {
   --font-weight-body: 400;
   --button-font-size: 0.8125rem;
@@ -457,6 +484,11 @@
 }
 
 .dark {
+  --announcement-gray: #b2bfd0;
+  --announcement-red: #ff8d86;
+  --announcement-orange: #ffb47c;
+  --announcement-blue: #91baff;
+  --announcement-green: #76d6a0;
   --brand: oklch(0.6971 0.2033 43.65);
   --brand-foreground: oklch(0.985 0 0);
   --brand-hover: oklch(0.6971 0.2033 43.65 / 16%);

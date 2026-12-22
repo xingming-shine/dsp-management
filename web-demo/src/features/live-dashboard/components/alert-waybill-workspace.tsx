@@ -22,16 +22,17 @@ type OpenDetail = (id: string, tab?: DetailTab, photoId?: string) => void
 const transitionName = (id: string) => `alert-row-${id.replace(/[^a-zA-Z0-9_-]/g, "-")}`
 
 /** One mounted source list preserves filters and scroll while its rows become the rail. */
-export function AlertWaybillWorkspace({ rows, metric, pageSize, onPageChange, onActiveChange, now, children }: {
+export function AlertWaybillWorkspace({ rows, metric, pageSize, onPageChange, onActiveChange, now, initialId, children }: {
   rows: AlertWaybillEntry[]
   metric: AlertMetricKey
   pageSize: number
   onPageChange: (page: number) => void
-  onActiveChange: (active: boolean) => void
+  onActiveChange?: (active: boolean) => void
   now?: number
+  initialId?: string
   children: (open: OpenDetail) => ReactNode
 }) {
-  const [selection, setSelection] = useState<Selection | null>(null)
+  const [selection, setSelection] = useState<Selection | null>(initialId ? { id: initialId, tab: "details" } : null)
   const [mobilePane, setMobilePane] = useState("detail")
   const list = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLDivElement>(null)
@@ -70,7 +71,7 @@ export function AlertWaybillWorkspace({ rows, metric, pageSize, onPageChange, on
       element.style.viewTransitionName = visible ? transitionName(rowId) : "none"
       if (visible) names.add(rowId)
     })
-    transition(() => { setRowNames(names); setSelection({ id, tab, photoId }); setMobilePane("detail"); onActiveChange(true) })
+    transition(() => { setRowNames(names); setSelection({ id, tab, photoId }); setMobilePane("detail"); onActiveChange?.(true) })
   }
 
   function close() {
@@ -90,7 +91,7 @@ export function AlertWaybillWorkspace({ rows, metric, pageSize, onPageChange, on
       onPageChange(Math.floor(Math.max(0, rows.findIndex((row) => row.id === anchor)) / pageSize) + 1)
       setSelection(null)
       setClosing(false)
-      onActiveChange(false)
+      onActiveChange?.(false)
     }, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180)
   }
 

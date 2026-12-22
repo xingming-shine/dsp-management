@@ -28,6 +28,7 @@ import {
   UsersIcon,
   WalletIcon,
 } from "lucide-react"
+import { MESSAGE_DEMO_ENABLED } from "@/features/message-center/demo-types"
 
 export type NavigationStatus = "available" | "planned"
 
@@ -43,6 +44,7 @@ export interface NavigationItem {
 
 export const utilityRouteLabels: Record<string, string> = {
   "/basic/downloads": "下载中心",
+  "/message-center": "消息中心",
   "/my/profile": "个人资料",
   "/my/password": "密码修改",
   "/my/date-format": "个性化设置",
@@ -351,5 +353,6 @@ export const systemNavigation: NavigationItem = {
   children: [
     { id: "system-permissions", label: "系统权限", icon: ShieldCheckIcon, href: "/system/permissions", status: "available" },
     { id: "app-releases", label: "App 版本发布", icon: SmartphoneIcon, href: "/system/app-releases", status: "available" },
+    ...(MESSAGE_DEMO_ENABLED ? [{ id: "message-settings", label: "消息中心管理", icon: MessageSquareTextIcon, href: "/system/message-center", status: "available" as const }] : []),
   ],
 }

@@ -32,7 +32,7 @@ function TaskFilter({ name, label, value, options, onChange }: { name: string; l
   return <Field><FieldLabel htmlFor={`problem-${name}`}>{label}</FieldLabel><Select value={value} onValueChange={onChange}><SelectTrigger id={`problem-${name}`} className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="all">全部</SelectItem>{options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
 }
 
-export function ProblemTaskList({ metric, onWorkspaceChange }: { metric: "pending" | "in-progress" | "suspected-lost" | "fake-delivery" | "dsp-tracking"; onWorkspaceChange: (active: boolean) => void }) {
+export function ProblemTaskList({ metric, onWorkspaceChange, initialTaskId }: { metric: "pending" | "in-progress" | "suspected-lost" | "fake-delivery" | "dsp-tracking"; onWorkspaceChange?: (active: boolean) => void; initialTaskId?: string }) {
   const isSuspectedLost = metric === "suspected-lost"
   const isFakeDelivery = metric === "fake-delivery"
   const isTracking = metric === "dsp-tracking"
@@ -42,8 +42,10 @@ export function ProblemTaskList({ metric, onWorkspaceChange }: { metric: "pendin
   const showProcessingFields = !isSuspectedLost && !isCompleted
   const label = isTracking ? "DSP 轨迹断更" : isFakeDelivery ? "虚假签收" : isSuspectedLost ? "疑似丢失" : metric === "pending" ? "待处理" : "进行中"
   const visibleColumns = isCompleted ? completedColumns : isSuspectedLost ? suspectedLostColumns : columns.filter((column) => showRemainingTime || column !== "剩余处理时长")
-  const [draft, setDraft] = useState<ProblemFilters>(emptyProblemFilters)
-  const [query, setQuery] = useState<ProblemFilters>(emptyProblemFilters)
+  const initialWaybill = pendingProblemTasks.find(({ id }) => id === initialTaskId)?.waybill.id
+  const initialFilters = initialWaybill ? { ...emptyProblemFilters, number: initialWaybill } : emptyProblemFilters
+  const [draft, setDraft] = useState<ProblemFilters>(initialFilters)
+  const [query, setQuery] = useState<ProblemFilters>(initialFilters)
   const [draftRanges, setDraftRanges] = useState<TrackingGapRange[]>([])
   const [queryRanges, setQueryRanges] = useState<TrackingGapRange[]>([])
   const [page, setPage] = useState(1)
@@ -78,7 +80,7 @@ export function ProblemTaskList({ metric, onWorkspaceChange }: { metric: "pendin
       toast.error("导出失败，请重试")
     }
   }
-  return <AlertWaybillWorkspace rows={rows.map((task) => ({ id: task.id, waybill: task.waybill, task }))} metric={metric} pageSize={pageSize} onPageChange={setPage} onActiveChange={onWorkspaceChange} now={now}>{(open) => <div ref={top} className="flex min-w-0 scroll-mt-20 flex-col gap-4">
+  return <AlertWaybillWorkspace rows={rows.map((task) => ({ id: task.id, waybill: task.waybill, task }))} metric={metric} pageSize={pageSize} onPageChange={setPage} onActiveChange={onWorkspaceChange} initialId={initialTaskId} now={now}>{(open) => <div ref={top} className="flex min-w-0 scroll-mt-20 flex-col gap-4">
     <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); setQuery({ ...draft, number: draft.number.trim() }); setQueryRanges([...draftRanges]); setPage(1) }}>
       <QueryFilterLayout
         desktopBreakpoint="lg"

@@ -39,6 +39,7 @@ type PeriodPickerProps = {
   onChange: (selection: PeriodSelection) => void
   allowRange?: boolean
   rangeOnly?: boolean
+  earliestDay?: string
   modes?: PeriodMode[]
   label?: string
   showGranularity?: boolean
@@ -153,11 +154,12 @@ function periodCount(mode: PeriodMode, start: string, end: string) {
   return Math.floor(days / (mode === "week" ? 7 : 1)) + 1
 }
 
-function validateSelection(mode: PeriodMode, start: string, end: string, timeZone = DEFAULT_TIME_ZONE) {
+function validateSelection(mode: PeriodMode, start: string, end: string, timeZone = DEFAULT_TIME_ZONE, earliestDay?: string) {
   if (!start || !end) return "请选择完整的起止时间"
   if (end < start) return "结束时间不能早于开始时间"
   if (end > defaultSelection(mode, timeZone).value) return "不能选择未来周期"
 
+  if (mode === "day" && earliestDay) return start < earliestDay ? "超出可查询时间范围" : ""
   const count = periodCount(mode, start, end)
   const maximum = mode === "day" ? 31 : 12
   if (count > maximum) {
@@ -204,6 +206,7 @@ function PeriodPicker({
   onChange,
   allowRange = true,
   rangeOnly = false,
+  earliestDay,
   modes = ["day", "week", "month"],
   label = "数据时间",
   showGranularity = true,
@@ -228,7 +231,7 @@ function PeriodPicker({
   const end = draft.range?.end || draft.value
   const previewStart = anchor && hover ? (anchor < hover ? anchor : hover) : start
   const previewEnd = anchor && hover ? (anchor < hover ? hover : anchor) : end
-  const error = anchor ? "请选择结束周期" : validateSelection(mode, start, end, timeZone)
+  const error = anchor ? "请选择结束周期" : validateSelection(mode, start, end, timeZone, earliestDay)
 
   function resetDraft() {
     setDraft(selection)
@@ -337,7 +340,7 @@ function PeriodPicker({
                 state.middle && "is-in-range",
                 state.end && "is-range-end"
               )}
-              disabled={!isCurrentMonth || day > todayISO(timeZone)}
+              disabled={!isCurrentMonth || day > todayISO(timeZone) || Boolean(earliestDay && day < earliestDay)}
               aria-label={formatDate(day)}
               aria-pressed={selected || state.start || state.middle || state.end}
               onClick={() => choose(day)}

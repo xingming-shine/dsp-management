@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react"
 import { RotateCcwIcon, SearchIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -29,14 +30,15 @@ const quickPresets = [
   { key: "pending_reversal", label: "待红冲", status: "all", reversalStatus: "pending_reversal" },
 ] as const
 
-export function ClaimAppealsPage() {
-  const { organizationId } = useOrganization()
+export function ClaimAppealsPage({ initialAppealId }: { initialAppealId?: string }) {
+  const { organizationId, organizationReady } = useOrganization()
   const access = useClaimAppealAccess()
   if (!access.canQueryRead) return <Empty className="min-h-64"><EmptyHeader><EmptyTitle>无理赔申诉查询权限</EmptyTitle><EmptyDescription>请联系管理员开通页面权限。</EmptyDescription></EmptyHeader></Empty>
-  return <ClaimAppealsForOrganization key={organizationId} allowSupplement={access.canQuerySupplement} />
+  if (initialAppealId && !organizationReady) return null
+  return <ClaimAppealsForOrganization key={JSON.stringify([organizationId, initialAppealId])} allowSupplement={access.canQuerySupplement} initialAppealId={initialAppealId} />
 }
 
-function ClaimAppealsForOrganization({ allowSupplement }: { allowSupplement: boolean }) {
+function ClaimAppealsForOrganization({ allowSupplement, initialAppealId }: { allowSupplement: boolean; initialAppealId?: string }) {
   const { organizationId } = useOrganization()
   const timezone = useTimezone()
   const appealState = useClaimAppeals()
@@ -45,7 +47,7 @@ function ClaimAppealsForOrganization({ allowSupplement }: { allowSupplement: boo
   const [error, setError] = useState("")
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
-  const [selectedAppealId, setSelectedAppealId] = useState<string | null>(null)
+  const [selectedAppealId, setSelectedAppealId] = useState<string | null>(initialAppealId ?? null)
   const listScrollTop = useRef(0)
   const detailTrigger = useRef<HTMLElement | null>(null)
   const listResponse = queryMockEpssAppealList(appealState, organizationId, query, timezone)
@@ -72,7 +74,8 @@ function ClaimAppealsForOrganization({ allowSupplement }: { allowSupplement: boo
     setDraft(preset); setQuery(preset); setError(""); setPage(1)
   }
   return <div className="min-w-0">
-    <div hidden={Boolean(selectedAppealId)}>
+    <div hidden={Boolean(selectedAppeal)}>
+    {selectedAppealId && !selectedAppeal && <Alert className="mb-4"><AlertTitle>当前车队无法查看这条理赔申诉</AlertTitle></Alert>}
     <Table variant="grid" aria-label="理赔申诉查询结果" className="sm:min-w-[1300px]" viewportClassName="mx-4 mb-4 rounded-lg border" toolbar={
       <form onSubmit={search} className="flex flex-col gap-4">
         <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">

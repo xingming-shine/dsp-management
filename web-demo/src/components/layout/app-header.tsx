@@ -19,6 +19,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { setTimezone, useTimezone } from "@/features/preferences/timezone-store"
+import { setLocale, useLocale } from "@/features/preferences/locale-store"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -83,6 +84,8 @@ import { mockSession } from "@/mocks/session"
 import { useOrganization } from "@/features/organizations/organization-context"
 import { useProfile } from "@/features/auth/profile-context"
 import { mockDspGateway } from "@/services/mock-dsp-gateway"
+import { MESSAGE_DEMO_ENABLED } from "@/features/message-center/demo-types"
+import { FleetMessages } from "@/features/message-center/fleet-messages"
 import {
   primaryNavigation,
   systemNavigation,
@@ -252,7 +255,7 @@ export function AppHeader() {
   const { organizationId, setOrganizationId } = useOrganization()
   const { user } = useProfile()
   const timezone = useTimezone()
-  const [locale, setLocale] = useState(mockSession.preferences.locale)
+  const locale = useLocale()
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const pageBreadcrumbItems = useAppBreadcrumbItems()
@@ -399,6 +402,8 @@ export function AppHeader() {
         </div>
 
         <Separator orientation="vertical" className="hidden h-6 xl:block" />
+
+        {MESSAGE_DEMO_ENABLED && !isSystemRoute ? <Suspense><FleetMessages /></Suspense> : null}
 
         <Button variant="ghost" size="icon-sm" asChild>
           <Link href="/basic/downloads">
