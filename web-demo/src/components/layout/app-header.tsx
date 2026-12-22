@@ -292,8 +292,13 @@ export function AppHeader() {
 
   async function handleLogout() {
     setLogoutOpen(false)
-    await mockDspGateway.logout()
-    router.replace("/login")
+    try {
+      await mockDspGateway.logout()
+      router.replace("/login")
+      router.refresh()
+    } catch {
+      toast.error("退出失败，请重试。")
+    }
   }
 
   return (

@@ -4,6 +4,12 @@ import type { FeedbackQuery } from "./feedback"
 export const MESSAGE_DEMO_URL = "/api/demo/message-center"
 export const MESSAGE_DEMO_UPDATED = "dsp-message-demo-updated"
 
+export const ADMIN_SESSION_EXPIRED = "dsp-message-admin-expired"
+
+function checkSession(response: Response) {
+  if (response.status === 401) window.dispatchEvent(new Event(ADMIN_SESSION_EXPIRED))
+}
+
 export async function downloadFeedback(query: FeedbackQuery, timeZone: string, userId?: string) {
   const response = await fetch(MESSAGE_DEMO_URL, {
     method: "POST",
@@ -11,6 +17,7 @@ export async function downloadFeedback(query: FeedbackQuery, timeZone: string, u
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action: "export-feedback", query, timeZone, userId }),
   })
+  checkSession(response)
   if (!response.ok) {
     const result = await response.json().catch(() => null)
     throw new Error(result?.error || "导出失败，请重试")
@@ -42,6 +49,7 @@ export async function demoRequest<T>(query: Record<string, string>, body?: Recor
     signal,
     ...(body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   })
+  checkSession(response)
   const result = await response.json()
   if (!response.ok) throw new Error(result.error ?? "消息中心演示服务暂时不可用。")
   return result as T

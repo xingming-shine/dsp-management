@@ -44,7 +44,7 @@ Web 与 App 维持各自的 Vercel 项目。Web 的 Production 环境需要以�
 | --- | --- |
 | `NEXT_PUBLIC_DSP_MESSAGE_DEMO` | 构建前设置为 `1`，修改后重新构建 |
 | `DSP_MESSAGE_DATABASE_URL` | 专属 Neon PostgreSQL 的池化连接串，使用 TLS。使用 Vercel CLI 创建资源时指定 `--prefix DSP_MESSAGE`，确认生成的变量名为 `DSP_MESSAGE_DATABASE_URL`。账号需有首次创建表及读写权限 |
-| `DSP_MESSAGE_ADMIN_PASSWORD` | 单独生成的强随机密码，仅服务端可见。访问管理接口时用 `admin` 及该密码完成浏览器 HTTP Basic 认证 |
+| `DSP_MESSAGE_ADMIN_PASSWORD` | 单独生成的强随机密码，仅服务端可见。在消息中心管理页用 `admin` 及该密码登录。登录会话有效期为 8 小时，退出登录时清除 |
 | `DSP_MESSAGE_DEMO_ORIGINS` | `https://dsp-fleet-app-demo.vercel.app`，额外域名以半角逗号分隔，不加结尾斜杠 |
 
 先部署 Web，确认管理页认证和车队收件箱正常后再部署 App。App 的 `vercel.json` 将消息接口、主体头像和示例图片转发至 Web 生产域名。不要将数据库连接串或密码写入 App、Git 或公开环境变量。两个站点仅用于受控演示，车队端仍使用模拟账号。预览与生产数据应隔离，禁止使用线上库运行测试或重置。

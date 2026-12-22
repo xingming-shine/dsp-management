@@ -1,3 +1,4 @@
+import { MESSAGE_DEMO_ENABLED } from "@/features/message-center/demo-types"
 import { mockSession } from "@/mocks/session"
 import type { DspGateway } from "@/services/dsp-gateway"
 
@@ -13,7 +14,10 @@ export const mockDspGateway: DspGateway = {
     return activeSession
   },
   async logout() {
-    return
+    if (MESSAGE_DEMO_ENABLED) {
+      const response = await fetch("/api/demo/message-center/session", { method: "DELETE" })
+      if (!response.ok) throw new Error("退出失败，请重试。")
+    }
   },
   async switchOrganization(organizationId) {
     activeSession = {

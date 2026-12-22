@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto"
+import { hasAdminAccess } from "@/features/message-center/admin-session"
 import { ANNOUNCEMENT_BODY_MAX_LENGTH, ANNOUNCEMENT_IMAGE_MAX_BYTES, ANNOUNCEMENT_TITLE_MAX_LENGTH, MESSAGE_DEMO_ENABLED, SYSTEM_MESSAGE_BODY_MAX_LENGTH, SYSTEM_MESSAGE_TITLE_MAX_LENGTH, announcementFormat, announcementLocales, systemDemoKinds, type AnnouncementAudience, type AnnouncementContent, type AnnouncementDocument, type AnnouncementMark, type AnnouncementNode, type AnnouncementTranslations, type AnnouncementVersion, type DemoInboxScope } from "@/features/message-center/demo-types"
 import { announcementLanguageLabels, announcementLink, isAnnouncementTextColor, summarizeAnnouncement, trimAnnouncementDocument } from "@/features/message-center/announcement-content"
 import {
@@ -70,25 +70,16 @@ function authorizeDemo(request: Request) {
   }
 }
 
-function authorizeManagement(request: Request) {
+async function authorizeManagement() {
   if (!mockSession.isSystemAdmin) throw new MessageDemoError("请使用总部超级管理员身份。", 403)
-  const password = process.env.DSP_MESSAGE_ADMIN_PASSWORD
-  if (!password) {
-    if (process.env.NODE_ENV === "production") throw new MessageDemoError("消息管理尚未配置访问密码。", 503)
-    return
-  }
-  const expected = Buffer.from("Basic " + Buffer.from("admin:" + password).toString("base64"))
-  const supplied = Buffer.from(request.headers.get("authorization") ?? "")
-  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
-    throw new MessageDemoError("请使用消息管理演示账号登录。", 401)
-  }
+  if (!(await hasAdminAccess())) throw new MessageDemoError("请登录消息中心管理。", 401)
 }
 
 async function reply(request: Request, managed: boolean, operation: () => unknown) {
   const headers = headersFor(request)
   try {
     authorizeDemo(request)
-    if (managed) authorizeManagement(request)
+    if (managed) await authorizeManagement()
     const result = await withMessageStore(operation)
     if (result instanceof Response) {
       headers.forEach((value, key) => result.headers.set(key, value))
@@ -97,7 +88,6 @@ async function reply(request: Request, managed: boolean, operation: () => unknow
     return Response.json(result, { headers })
   } catch (error) {
     if (!(error instanceof MessageDemoError)) throw error
-    if (error.status === 401) headers.set("WWW-Authenticate", 'Basic realm="DSP Message Admin", charset="UTF-8"')
     return Response.json({ error: error.message }, { status: error.status, headers })
   }
 }

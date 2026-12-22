@@ -7,6 +7,25 @@ const servers = (process.env.DSP_TEST_PORTS ?? "").split(",")
 const password = process.env.DSP_MESSAGE_ADMIN_PASSWORD
 const scope = { viewer: "dsp", organizationId: "org-1" }
 
+let cookie
+
+async function session(method, value, status) {
+  const origin = `http://127.0.0.1:${servers[0]}`
+  const response = await fetch(origin + "/api/demo/message-center/session", {
+    method,
+    headers: { Origin: origin, "Content-Type": "application/json", ...(cookie && { Cookie: cookie }) },
+    body: value && JSON.stringify({ username: "admin", password: value }),
+  })
+  assert.equal(response.status, status)
+  assert.equal(response.headers.get("www-authenticate"), null)
+  const header = response.headers.get("set-cookie")
+  if (status === 401) return assert.equal(header, null)
+  assert.match(header, /HttpOnly/i)
+  assert.match(header, /Secure/i)
+  if (method === "DELETE") assert.match(header, /Max-Age=0/i)
+  cookie = header.split(";")[0]
+}
+
 async function request(index, query, body, admin = false, status = 200) {
   const url = new URL("/api/demo/message-center", `http://127.0.0.1:${servers[index]}`)
   url.search = new URLSearchParams(query)
@@ -14,11 +33,12 @@ async function request(index, query, body, admin = false, status = 200) {
     method: body ? "POST" : "GET",
     headers: {
       "Content-Type": "application/json",
-      ...(admin && { Authorization: "Basic " + Buffer.from("admin:" + password).toString("base64") }),
+      ...(admin && { Cookie: cookie }),
     },
     body: body && JSON.stringify(body),
     redirect: "error",
   })
+  assert.equal(response.headers.get("www-authenticate"), null)
   const result = await response.json()
   assert.equal(response.status, status, result.error)
   return result
@@ -26,10 +46,22 @@ async function request(index, query, body, admin = false, status = 200) {
 
 test("two production instances share inbox, updates, feedback and account preferences", { skip: !process.env.DSP_TEST_PORTS }, async () => {
   assert.ok(password && servers.length === 2 && servers.every(port => /^\d+$/.test(port)), "Set DSP_MESSAGE_ADMIN_PASSWORD and DSP_TEST_PORTS for two isolated local servers")
+  async function loginVisible() {
+    const response = await fetch(`http://127.0.0.1:${servers[1]}/system/message-center`, {
+      headers: cookie ? { Cookie: cookie } : {},
+    })
+    assert.equal(response.status, 200)
+    return (await response.text()).includes('id="message-admin-password"')
+  }
+  assert.equal(await loginVisible(), true)
   const inbox = index => request(index, { view: "inbox", ...scope })
   const post = (index, action, data, admin) => request(index, {}, { action, ...data }, admin)
   await request(0, { view: "feedback", organizationId: "org-1" }, null, false, 401)
   await request(1, {}, { action: "reset" }, false, 401)
+  await session("POST", password + "-invalid", 401)
+  assert.equal(await loginVisible(), true)
+  await session("POST", password, 200)
+  assert.equal(await loginVisible(), false)
   const title = randomUUID()
   const translations = Object.fromEntries(["zh", "en", "es"].map(language => [language, { title, body: language }]))
   const { id } = await post(0, "publish-announcement", { translations, targetScope: "all", roleIds: ["role-manager"] }, true)
@@ -53,4 +85,7 @@ test("two production instances share inbox, updates, feedback and account prefer
   await post(0, "set-subject-muted", { ...scope, subjectId, muted: false })
   await post(1, "withdraw-announcement", { id }, true)
   assert.equal(await message(0), undefined)
+  await session("DELETE", undefined, 200)
+  assert.equal(await loginVisible(), true)
+  await request(1, { view: "feedback" }, null, true, 401)
 })
