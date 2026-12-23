@@ -323,7 +323,7 @@ function AnnouncementEditor({ catalog, subjects, roles, draft, publication, pref
       </FieldGroup>
       <div className={announcementPreviewPane}>
         <AppPreview>
-          <MessageAppPreview content={content} subject={previewSubject} language={language} />
+          <MessageAppPreview content={content} subject={previewSubject} language={language} publishedAt={publication?.createdAt} />
         </AppPreview>
       </div>
     </div>
@@ -378,7 +378,7 @@ function AnnouncementDetails({ publication, status, timeZone, language, onLangua
                   <h4>{historyActions[entry.action]}</h4>
                 </div>
                 <div className="audit-timeline__meta">
-                  <time dateTime={entry.at}>{formatDateTime(entry.at, { timeZone, includeSeconds: false })}</time>
+                  <time dateTime={entry.at}>{formatDateTime(entry.at, { timeZone, includeSeconds: true })}</time>
                   <span className="audit-timeline__operator"><span aria-hidden="true">·</span><span>操作人：{entry.actor?.trim() || "—"}</span></span>
                 </div>
               </div>
@@ -392,7 +392,7 @@ function AnnouncementDetails({ publication, status, timeZone, language, onLangua
             <MessageLanguageTabs />
             <TabsContent value={language} className="flex flex-col gap-3 pt-2">
               {!versions[language] && <p className="text-xs text-muted-foreground">此语言暂无版本，以下为原文。</p>}
-              <MessageAppPreview content={localizedAnnouncement(publication, language)} subject={subject} language={language} publishedAt={publication.latestPublishedAt} />
+              <MessageAppPreview content={localizedAnnouncement(publication, language)} subject={subject} language={language} publishedAt={publication.createdAt} />
             </TabsContent>
           </Tabs>
         </AppPreview>
@@ -549,7 +549,7 @@ export function ManualMessageManagement({ catalog }: { catalog: DemoCatalog }) {
           const roleNames = row.status === "draft"
             ? roleCatalog.filter(({ id }) => (row.draft.roleIds ?? ["role-manager"]).includes(id)).map(({ name }) => name)
             : row.publication.roles.map(({ name }) => name)
-          const publishedAt = row.status === "draft" ? undefined : row.publication.latestPublishedAt
+          const publishedAt = row.status === "draft" ? undefined : row.publication.createdAt
           return <TableRow key={row.id}>
             <TableCell className="text-center">
               <div className="flex justify-center">
@@ -572,7 +572,7 @@ export function ManualMessageManagement({ catalog }: { catalog: DemoCatalog }) {
             <TableCell><Badge variant={row.status === "published" ? "success" : "secondary"} size="sm">{statuses[row.status]}</Badge></TableCell>
             <TableCell className="text-center">{item.delayDuringRest ? "开启" : "关闭"}</TableCell>
             <TableCell className="tabular-nums">
-              {publishedAt && <time dateTime={publishedAt}>{formatDateTime(publishedAt, { timeZone })}</time>}
+              {publishedAt && <time className="whitespace-nowrap tabular-nums" dateTime={publishedAt}>{formatDateTime(publishedAt, { timeZone, includeSeconds: true })}</time>}
             </TableCell>
             <TableCell sticky="right" className="text-center">
               <div className="grid grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)] items-center justify-items-center gap-1">

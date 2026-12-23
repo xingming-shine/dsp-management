@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useTimezone } from "@/features/preferences/timezone-store"
-import { formatDateTime } from "@/lib/date-time"
+import { formatMessageTime } from "@/lib/date-time"
 import { cn } from "@/lib/utils"
 import { AnnouncementBody } from "./announcement-body"
 import { localizedAnnouncement } from "./announcement-content"
@@ -44,7 +44,7 @@ export function FleetCard({ message, scope, language, expanded, onSubject, onDet
   const labels = previewLabels[language]
   const subject = senderOf(message)
   const name = subject?.names[language] ?? labels.sender
-  const time = message.updatedAt ?? message.createdAt
+  const time = message.createdAt
   const href = system?.webPath || (assessment ? "/data-cockpit?" + new URLSearchParams({ org: scope.organizationId, assessmentMessage: id }) : "")
   const manual = message.kind === "announcement"
   const titleRanges = variableRanges?.[language === "zh" ? "title" : language === "en" ? "titleEn" : "titleEs"]
@@ -59,7 +59,8 @@ export function FleetCard({ message, scope, language, expanded, onSubject, onDet
     <MessageSubjectAvatar name={name} src={subject?.avatar} className="after:hidden" />
     <span className="min-w-0 text-left whitespace-normal wrap-anywhere">{name}</span>
   </>
-  return <article className={cn("flex min-w-0 flex-col gap-2 rounded-[12px] bg-(--app-card) px-4 py-3",
+  return <article data-unread-system={!manual && !readAt && !expanded ? id : undefined}
+    data-revision={revision} className={cn("flex min-w-0 flex-col gap-2 rounded-[12px] bg-(--app-card) px-4 py-3",
     manual && !expanded && "pb-1", expanded && "gap-3")}>
     {expanded && manual && <h3 className="text-lg font-semibold wrap-anywhere">{content.title}</h3>}
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-(--app-sender)">
@@ -68,7 +69,7 @@ export function FleetCard({ message, scope, language, expanded, onSubject, onDet
         <span className="flex min-w-0 items-center gap-2 text-[13px]">{identity}</span>}
       <div className="ms-auto flex items-center gap-2">
         {message.updatedAt && <Badge size="sm" variant="secondary">{updated[language]}</Badge>}
-        <time dateTime={time} className="text-xs text-(--app-muted) tabular-nums">{formatDateTime(time, { timeZone, includeSeconds: false })}</time>
+        <time dateTime={time} className="shrink-0 text-xs whitespace-nowrap text-(--app-muted) tabular-nums">{formatMessageTime(time, language, { timeZone, full: expanded })}</time>
         {!readAt && !expanded && <Button variant="ghost" size="xs" className="-mx-1.5 w-6 p-0" title={mark[language]}
           aria-label={mark[language] + " · " + content.title} onClick={read}>
           <span className="size-2 rounded-full bg-(--app-unread)" />
@@ -90,7 +91,7 @@ export function FleetCard({ message, scope, language, expanded, onSubject, onDet
         {!readAt && !expanded && <Button variant="ghost" aria-label={content.title} onClick={read}
           className="absolute inset-0 size-full cursor-pointer p-0 hover:bg-transparent" />}
       </div>
-      {system?.allowDriverDrill && <Button variant="ghost" className="h-11 justify-start bg-(--app-inset)" onClick={() => { read(); onDetail(id, "drivers") }}>
+      {system?.allowDriverDrill && <Button variant="ghost" className="h-11 justify-start bg-(--app-inset)" onClick={() => onDetail(id, "drivers")}>
         <ContactRoundIcon data-icon="inline-start" />{labels.drivers}<ChevronRightIcon className="ms-auto" data-icon="inline-end" />
       </Button>}
       {href && <Button asChild variant="link" size="sm" className="self-end pe-0 has-data-[icon=inline-end]:pe-0">

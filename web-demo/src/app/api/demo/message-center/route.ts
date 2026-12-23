@@ -2,7 +2,7 @@ import { hasAdminAccess } from "@/features/message-center/admin-session"
 import { ANNOUNCEMENT_BODY_MAX_LENGTH, ANNOUNCEMENT_IMAGE_MAX_BYTES, ANNOUNCEMENT_TITLE_MAX_LENGTH, MESSAGE_DEMO_ENABLED, SYSTEM_MESSAGE_BODY_MAX_LENGTH, SYSTEM_MESSAGE_TITLE_MAX_LENGTH, announcementFormat, announcementLocales, systemDemoKinds, type AnnouncementAudience, type AnnouncementContent, type AnnouncementDocument, type AnnouncementMark, type AnnouncementNode, type AnnouncementTranslations, type AnnouncementVersion, type DemoInboxScope } from "@/features/message-center/demo-types"
 import { announcementLanguageLabels, announcementLink, isAnnouncementTextColor, summarizeAnnouncement, trimAnnouncementDocument } from "@/features/message-center/announcement-content"
 import {
-  announcementDrafts,
+  recentAnnouncementDrafts,
   deleteAnnouncementDraft,
   demoCatalog,
   demoFeedback,
@@ -126,7 +126,7 @@ export function GET(request: Request) {
       case "subjects":
         return demoMessageSubjects()
       case "announcements":
-        return announcementDrafts()
+        return recentAnnouncementDrafts()
       case "manual-messages":
         return demoManualMessages()
       case "feedback": {

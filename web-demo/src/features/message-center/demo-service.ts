@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import { runWithSnapshot } from "./demo-database"
+import { messageCutoff, messageWindow } from "./message-window"
 import { feedbackSamples } from "./feedback-samples"
 import { feedbackCutoff, type FeedbackQuery } from "./feedback"
 import { randomUUID } from "node:crypto"
@@ -97,7 +98,7 @@ const assessments = [
 ]
 
 const registeredRules = new Map(upstreamRules().map((rule) => [rule.kind, rule]))
-const SCENARIO_SAMPLE_VERSION = 3
+const SCENARIO_SAMPLE_VERSION = 4
 const systemCopyFields = ["title", "body", "titleEn", "bodyEn"] as const
 
 function systemMessageCopy(rule: SystemMessageRule, event: { variables: Record<string, string> }) {
@@ -356,7 +357,7 @@ export function setSubjectMuted(scope: DemoInboxScope, id: string, muted: boolea
 
 function deliverPhoneReminder(publication: Publication, at: string) {
   delete publication.phoneReminderAt
-  if (publication.cancelled) return 0
+  if (publication.cancelled || !messageWindow(Date.parse(at))(publication.message.createdAt)) return 0
   let remindedCount = 0
   const subjectId = senderId(publication)
   for (const recipient of publication.recipients) {
@@ -419,8 +420,9 @@ export function demoCatalog(): DemoCatalog {
 export function demoHistory() {
   const state = currentState()
   deliverDuePhoneReminders()
+  const visible = messageWindow()
   return state.publications
-    .filter(({ message, cancelled }) => !cancelled && message.kind !== "training")
+    .filter(({ message, cancelled }) => !cancelled && message.kind !== "training" && visible(message.createdAt))
     .map(({ message, recipients, phoneReminderAt }) => ({
       ...message,
       recipientCount: recipients.length,
@@ -443,6 +445,7 @@ function requireSubject(id: string) {
 
 export function demoMessageSubjects(): ManagedMessageSubject[] {
   const rules = demoMessageSettings()
+  const drafts = recentAnnouncementDrafts()
   const usedShortIds = new Set<string>()
   return messageSubjects().map((subject) => {
     let number = Number.parseInt(subject.id.slice(0, 8), 16)
@@ -458,7 +461,7 @@ export function demoMessageSubjects(): ManagedMessageSubject[] {
       shortId,
       defaultAvatar: defaultSubjectAvatar(subject.id),
       rules: rules.filter((rule) => rule.subjectId === subject.id).map(({ kind, name, enabled }) => ({ kind, name, enabled })),
-      manualDraftCount: announcementDrafts().filter((draft) => !draft.publicationId && (draft.subjectId ?? DEFAULT_MANUAL_SUBJECT_ID) === subject.id).length,
+      manualDraftCount: drafts.filter((draft) => !draft.publicationId && (draft.subjectId ?? DEFAULT_MANUAL_SUBJECT_ID) === subject.id).length,
     }
   }).sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
 }
@@ -685,15 +688,28 @@ function seedScenarioSamples(organizationId: string, variants: readonly number[]
   const fleet = requireFleet(organizationId)
   const fleetDrivers = drivers.filter((driver) => driver.organizationId === fleet.id)
   const now = Date.now()
+  const cutoff = messageCutoff(now)
+  const day = 86_400_000
+  const sampleTimes: Partial<Record<SystemMessageKind, number>> = {
+    "pickup-task": now,
+    "problem-due": now - day,
+    "weekly-report": now - 7 * day,
+    "monthly-drivers": now - 90 * day,
+    "monthly-report": cutoff + day,
+  }
   let created = 0
   let index = 0
   for (const rule of demoMessageSettings()) {
     // Historical demo samples cover every registered scene; live events still honor the rule state.
     const { id, names, avatar } = requireSubject(rule.subjectId)
     const subject = { id, names, avatar: avatar ?? defaultSubjectAvatar(id) }
-    for (const variant of variants) {
+    // One older snapshot checks that an expired unread message never reaches the inbox.
+    const samples = rule.kind === "monthly-report" ? [...variants, 2] : variants
+    for (const variant of samples) {
       const messageId = `app-inbox-preview-${fleet.id}-${rule.kind}-${variant}`
-      const createdAt = new Date(now - (variant * 24 * 60 + index++ * 17 + 2) * 60_000).toISOString()
+      const ordinaryTime = now - (variant * 24 * 60 + index++ * 17 + 2) * 60_000
+      const sent = variant === 2 ? cutoff - day : variant === 0 ? sampleTimes[rule.kind] : undefined
+      const createdAt = new Date(sent ?? ordinaryTime).toISOString()
       const event = inboxPreviewEvent(rule, fleet.id, fleetDrivers, messageId, variant)
       const system: SystemMessageContent = { ...event.system, subject, allowDriverDrill: rule.allowDriverDrill }
       const sample = {
@@ -704,7 +720,7 @@ function seedScenarioSamples(organizationId: string, variants: readonly number[]
       const existing = state.publications.find(({ message }) => message.id === messageId)
       if (existing) {
         if ((existing.sampleVersion ?? 0) < SCENARIO_SAMPLE_VERSION) {
-          existing.message = { ...sample, createdAt: existing.message.createdAt }
+          existing.message = { ...sample, createdAt: sent === undefined ? existing.message.createdAt : createdAt }
           existing.businessDetails = event.details
           existing.sampleVersion = SCENARIO_SAMPLE_VERSION
         }
@@ -714,7 +730,7 @@ function seedScenarioSamples(organizationId: string, variants: readonly number[]
       const publication = state.publications.find(({ message }) => message.id === messageId)
       if (publication) publication.sampleVersion = SCENARIO_SAMPLE_VERSION
       created++
-      if (variant === 1 || index % 5 === 0) markMessageRead({ viewer: "dsp", organizationId: fleet.id }, messageId)
+      if (variant !== 2 && (variant === 1 || index % 5 === 0)) markMessageRead({ viewer: "dsp", organizationId: fleet.id }, messageId)
     }
   }
   return { created }
@@ -728,20 +744,21 @@ export function demoInbox(scope: DemoInboxScope) {
   const state = currentState()
   deliverDuePhoneReminders()
   const { organizationId, accountId } = scopeIdentity(scope)
+  const visible = messageWindow()
   const messages = state.publications.flatMap((publication) => {
     const { message, cancelled } = publication
     const recipient = recipientInScope(publication, organizationId, accountId)
-    return !cancelled && recipient
+    return !cancelled && recipient && visible(message.createdAt)
       ? [{ ...messageForInbox(message), organizationId, readAt: recipient.readAt, phoneRemindedAt: recipient.phoneRemindedAt }]
       : []
-  }).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
+  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const subjects = scope.viewer === "dsp" ? messageSubjects().filter((subject) => subject.enabled && (
     demoMessageSettings().some((rule) => rule.subjectId === subject.id) ||
     messages.some((message) => (message.subject ?? message.system?.subject)?.id === subject.id)
   )).sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id)).map(({ id, names, avatar }) => ({
     id, names, avatar: avatar ?? defaultSubjectAvatar(id),
   })) : undefined
-  const withdrawnIds = state.publications.filter((publication) => publication.manual?.withdrawn &&
+  const withdrawnIds = state.publications.filter((publication) => publication.manual?.withdrawn && visible(publication.message.createdAt) &&
     recipientInScope(publication, organizationId, accountId)).map(({ message }) => message.id)
   const mutedSubjectIds = scope.viewer === "dsp" ? [...(state.mutedSubjects?.get(accountId) ?? [])] : undefined
   return { messages, subjects, mutedSubjectIds, unread: messages.filter(({ readAt }) => readAt === null).length, withdrawnIds }
@@ -760,7 +777,8 @@ export function markMessageRead(scope: DemoInboxScope, messageId: string, revisi
   const state = currentState()
   deliverDuePhoneReminders()
   const { organizationId, accountId } = scopeIdentity(scope)
-  const publication = state.publications.find(({ message, cancelled }) => !cancelled && message.id === messageId)
+  const visible = messageWindow()
+  const publication = state.publications.find(({ message, cancelled }) => !cancelled && message.id === messageId && visible(message.createdAt))
   const recipient = publication && recipientInScope(publication, organizationId, accountId)
   if (!recipient) throw new MessageDemoError("当前账号没有这条消息。", 404)
   if (revision !== undefined && publication?.message.revision !== revision) return { readAt: recipient.readAt }
@@ -774,8 +792,9 @@ export function markInboxRead(scope: DemoInboxScope) {
   const { organizationId, accountId } = scopeIdentity(scope)
   const readAt = new Date().toISOString()
   let updated = 0
+  const visible = messageWindow(Date.parse(readAt))
   for (const publication of state.publications) {
-    if (publication.cancelled) continue
+    if (publication.cancelled || !visible(publication.message.createdAt)) continue
     const recipient = recipientInScope(publication, organizationId, accountId)
     if (recipient?.readAt === null) {
       recipient.readAt = readAt
@@ -921,7 +940,12 @@ export function withdrawAnnouncement(id: string) {
   return { id }
 }
 
-export function announcementDrafts() {
+export function recentAnnouncementDrafts() {
+  const visible = messageWindow()
+  return announcementDrafts().filter(draft => visible(draft.updatedAt))
+}
+
+function announcementDrafts() {
   const state = currentState()
   return state.announcements ??= []
 }
@@ -944,24 +968,25 @@ function announcementForManagement(publication: Publication): AnnouncedMessage {
 export function demoManualMessages(): ManualMessageRow[] {
   const state = currentState()
   deliverDuePhoneReminders()
+  const visible = messageWindow()
   const rows: ManualMessageRow[] = []
   const draftIdsByPublication = new Map<string, string>()
 
   for (const draft of announcementDrafts()) {
     if (draft.publicationId) draftIdsByPublication.set(draft.publicationId, draft.id)
-    else rows.push({ id: draft.id, status: "draft", draft })
+    else if (visible(draft.updatedAt)) rows.push({ id: draft.id, status: "draft", draft })
   }
 
   for (const record of state.publications) {
-    if (record.message.kind !== "announcement") continue
+    if (record.message.kind !== "announcement" || !visible(record.message.createdAt)) continue
     const publication = announcementForManagement(record)
     const id = draftIdsByPublication.get(publication.id) ?? publication.id
     const status = record.manual?.withdrawn ? "withdrawn" : "published"
     rows.push({ id, status, publication })
   }
 
-  const updatedAt = (row: ManualMessageRow) => row.status === "draft" ? row.draft.updatedAt : row.publication.updatedAt ?? row.publication.createdAt
-  return rows.sort((a, b) => updatedAt(b).localeCompare(updatedAt(a)))
+  const rowTime = (row: ManualMessageRow) => row.status === "draft" ? row.draft.updatedAt : row.publication.createdAt
+  return rows.sort((a, b) => rowTime(b).localeCompare(rowTime(a)))
 }
 
 export function saveAnnouncementDraft(input: AnnouncementContent & AnnouncementAudience, id?: string) {
@@ -1078,10 +1103,24 @@ function seedManualAnnouncementSamples() {
   const now = Date.now()
   const timestamp = (hoursAgo: number) => new Date(now - hoursAgo * 3_600_000).toISOString()
 
+  // Only move untouched fixtures from the original, tightly grouped seed batch.
+  const anchor = state.publications.find(p => p.message.id === "manual-sample-packing-kit-pickup")
+  const seedTime = anchor && Date.parse(anchor.message.createdAt)
+  const legacyHours = new Map([["station-handoff-guide", 0.25], ["station-safety-posters", 0.5], ["driver-training", 15]])
   for (const sample of manualAnnouncementSamples) {
     const id = `manual-sample-${sample.id}`
     if (state.deletedManualSampleIds?.has(id)) continue
-    if (draftRecords.some((draft) => draft.id === id) || state.publications.some(({ message }) => message.id === id)) continue
+    if (draftRecords.some((draft) => draft.id === id)) continue
+    const existing = state.publications.find(({ message }) => message.id === id)
+    if (existing) {
+      const oldHours = legacyHours.get(sample.id)
+      if (seedTime && oldHours !== undefined && !existing.cancelled && existing.manual?.history.length === 1 &&
+        Date.parse(existing.message.createdAt) === seedTime - oldHours * 3_600_000) {
+        existing.message.createdAt = new Date(seedTime - sample.hoursAgo * 3_600_000).toISOString()
+        existing.manual.history[0].at = existing.message.createdAt
+      }
+      continue
+    }
 
     const content = manualSampleContent(sample.copy, sample.attachments)
     const updatedAt = timestamp(sample.hoursAgo)

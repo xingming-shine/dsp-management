@@ -71,7 +71,7 @@ export const manualAnnouncementSamples: ManualSample[] = [
     ],
   },
   {
-    id: "station-handoff-guide", hoursAgo: 0.25, status: "published", audience: allManagers,
+    id: "station-handoff-guide", hoursAgo: 12 * 24, status: "published", audience: allManagers,
     copy: [
       ["节日期间车队交接与站点异常件处理安排", "节日期间请各车队按新的站点交接流程作业。值班负责人需要提前核对司机排班，并确认每个路区都安排了交接人员。\n\n第一步：收班前将未派送和退回包裹分区摆放，逐件核对面单与扫描记录。\n第二步：在当班工单内登记异常原因、预计处理时间和下一班联系人。\n第三步：完成清点后，由交接双方核对件数并确认。次日值班同事可按登记记录继续处理。"],
       ["Holiday fleet handoff and station parcel exception instructions", "During the holiday, follow the updated station handoff process. The shift lead should confirm the driver schedule and assign someone to cover each zone.\n\nFirst, separate undelivered and returned parcels before closing and verify the label against each scan.\nSecond, list the exception reason, estimated resolution time and incoming contact in the shift ticket.\nFinally, both shift leads confirm the count. The next shift can then resume work from the ticket."],
@@ -79,7 +79,7 @@ export const manualAnnouncementSamples: ManualSample[] = [
     ],
   },
   {
-    id: "station-safety-posters", hoursAgo: 0.5, status: "published", audience: allManagers,
+    id: "station-safety-posters", hoursAgo: 45 * 24, status: "published", audience: allManagers,
     attachments: [{ image: "siren" }, { image: "parcels" }],
     copy: [
       ["站点作业提醒图集", ""],
@@ -122,7 +122,7 @@ export const manualAnnouncementSamples: ManualSample[] = [
     ],
   },
   {
-    id: "driver-training", hoursAgo: 15, status: "published", audience: { targetScope: "selected", organizationIds: ["org-1", "org-3"], roleIds: leadership },
+    id: "driver-training", hoursAgo: 120 * 24, status: "published", audience: { targetScope: "selected", organizationIds: ["org-1", "org-3"], roleIds: leadership },
     copy: [
       ["司机安全培训报名", "请各车队汇总参加安全培训的司机名单，于周五下班前提交给站点。"],
       ["Driver safety training registration", "Send the station your fleet’s list of drivers attending safety training by the end of Friday."],

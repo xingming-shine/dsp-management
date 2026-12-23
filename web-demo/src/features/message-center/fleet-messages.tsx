@@ -25,6 +25,7 @@ import { DriverDetails, FleetCard, senderOf } from "./fleet-card"
 import { previewLabels } from "./message-app-preview"
 import { DemoViewError } from "./message-inbox"
 import { MessageSubjectAvatar } from "./message-subject-avatar"
+import { useVisibleMessages } from "./use-visible-messages"
 import { useDemoView } from "./use-demo-view"
 
 type Scope = Extract<DemoInboxScope, { viewer: "dsp" }>
@@ -110,7 +111,7 @@ function InboxEntry({ scope, language }: { scope: Scope; language: AnnouncementL
   </>
 }
 
-function MarkAll({ count, language, scope }: { count: number; language: AnnouncementLocale; scope: Scope }) {
+function MarkAll({ count, language, scope, onRead }: { onRead: () => void; count: number; language: AnnouncementLocale; scope: Scope }) {
   const text = copy[language]
   const [pending, setPending] = useState(false)
   const [open, setOpen] = useState(false)
@@ -118,6 +119,7 @@ function MarkAll({ count, language, scope }: { count: number; language: Announce
     setPending(true)
     try {
       await runDemoAction({ action: "read-all", ...scope })
+      onRead()
       setOpen(false)
     } catch (error) {
       toast.error(String(error))
@@ -183,7 +185,12 @@ function Inbox({ data, scope, language, initialId, close }: InboxProps) {
   const current = data.messages.find(item => item.id === detail?.id)
   const selected = data.subjects?.find(item => item.id === subject?.id) ?? subject
   const keyword = search.trim().toLowerCase()
-  const results = data.messages.filter(item => (filter === "all" || !item.readAt)
+  // Keep automatically read rows in place until this unread view is left.
+  const [retained, setRetained] = useState<Set<string>>(() => new Set())
+  const feed = useVisibleMessages(scope, data.messages, detail ? null : JSON.stringify([selected?.id, filter, keyword, language]), id => {
+    if (!selected && filter === "unread") setRetained(previous => new Set(previous).add(id))
+  })
+  const results = data.messages.filter(item => (filter === "all" || !item.readAt || retained.has(item.id))
     && localizedAnnouncement(item, language).title.toLowerCase().includes(keyword))
   const bySubject = selected ? data.messages.filter(item => senderOf(item)?.id === selected.id) : []
   const title = detail ? (detail.kind === "drivers" ? labels.drivers : labels.details)
@@ -219,10 +226,10 @@ function Inbox({ data, scope, language, initialId, close }: InboxProps) {
         {home && <InputGroup className="order-last basis-full rounded-full sm:order-none sm:flex-1">
           <InputGroupAddon className="pe-0 text-muted-foreground"><SearchIcon className="size-4" /></InputGroupAddon>
           <InputGroupInput type="search" aria-label={text.search} placeholder={text.search} value={search}
-            onChange={event => setSearch(event.target.value)} />
+            onChange={event => { setSearch(event.target.value); setRetained(new Set()) }} />
         </InputGroup>}
         <div className="flex items-center gap-3">
-          {home && <MarkAll scope={scope} count={data.unread} language={language} />}
+          {home && <MarkAll scope={scope} count={data.unread} language={language} onRead={() => setRetained(new Set())} />}
           <InboxClose />
         </div>
       </div>
@@ -230,16 +237,16 @@ function Inbox({ data, scope, language, initialId, close }: InboxProps) {
     </SheetHeader>
     <div className="message-app-preview flex min-h-0 flex-1 flex-col">
       {/* Keep the two feeds mounted so returning restores each scroll position. */}
-      <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", !home && "hidden")}>
+      <div ref={home ? feed : null} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", !home && "hidden")}>
         <div className="flex flex-col gap-3 px-[30px] pt-4 pb-[30px]">
-          <ToggleGroup type="single" variant="quick" value={filter} onValueChange={value => value && setFilter(value)}>
+          <ToggleGroup type="single" variant="quick" value={filter} onValueChange={value => { if (value) { setFilter(value); setRetained(new Set()) } }}>
             <ToggleGroupItem className="rounded-full" value="all">{text.all}</ToggleGroupItem>
             <ToggleGroupItem className="rounded-full" value="unread">{text.only} ({data.unread})</ToggleGroupItem>
           </ToggleGroup>
           {results.length ? results.map(item => <FleetCard key={item.id} {...cardProps} message={item} onSubject={enterSubject} />) : <Empty><EmptyTitle>{keyword ? text.noMatch : filter === "all" ? text.none : text.caughtUp}</EmptyTitle></Empty>}
         </div>
       </div>
-      {selected && <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", detail && "hidden")}>
+      {selected && <div ref={!detail ? feed : null} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", detail && "hidden")}>
         <div className="flex flex-col gap-3 px-[30px] pt-4 pb-[30px]">
           {bySubject.map(item => <FleetCard key={item.id} {...cardProps} message={item} />)}
           {!bySubject.length && <Empty><EmptyTitle>{text.none}</EmptyTitle></Empty>}

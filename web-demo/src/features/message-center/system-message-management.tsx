@@ -348,7 +348,7 @@ function PendingPhoneReminders() {
         <p className="text-xs text-muted-foreground">计划时间采用美东时间。</p>
       </div>
         {pendingReminders.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2">
-          <span>{item.title} · {formatDateTime(item.phoneReminderAt)}</span>
+          <span>{item.title} · {formatDateTime(item.phoneReminderAt, { includeSeconds: true })}</span>
           <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void remind(item.id)}>模拟休息结束</Button>
         </div>)}
     </section>

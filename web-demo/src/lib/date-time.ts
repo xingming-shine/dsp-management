@@ -116,6 +116,28 @@ export function formatDateTime(
   return options.dateFormat?.startsWith("HH:") ? `${time} ${date}` : `${date} ${time}`
 }
 
+const yesterdayLabel = { zh: "昨天", en: "Yesterday", es: "Ayer" }
+
+export function formatMessageTime(
+  value: DateInput,
+  language: keyof typeof yesterdayLabel,
+  { timeZone = DEFAULT_TIME_ZONE, full = false, now = new Date() } = {}
+) {
+  const sent = getDateParts(value, timeZone)
+  const today = getDateParts(now, timeZone)
+  if (!sent || !today) return "—"
+  if (!full) {
+    // Compare local calendar days, including 23/25-hour days and New Year's Day.
+    const days = (Date.UTC(+today.year, +today.month - 1, +today.day)
+      - Date.UTC(+sent.year, +sent.month - 1, +sent.day)) / 86_400_000
+    const clock = formatTime(value, { timeZone, includeSeconds: false })
+    if (days === 0) return clock
+    if (days === 1) return `${yesterdayLabel[language]} ${clock}`
+    if (sent.year === today.year) return `${sent.month}/${sent.day} ${clock}`
+  }
+  return formatDateTime(value, { timeZone, includeSeconds: true })
+}
+
 export function formatDateRange(
   start: DateInput,
   end: DateInput,

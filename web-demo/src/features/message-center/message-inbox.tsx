@@ -13,7 +13,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Skeleton } from "@/components/ui/skeleton"
 import { useLocale } from "@/features/preferences/locale-store"
 import { useTimezone } from "@/features/preferences/timezone-store"
-import { formatDate, formatDateRange, formatDateTime } from "@/lib/date-time"
+import { formatDate, formatDateRange, formatMessageTime } from "@/lib/date-time"
 import { cn } from "@/lib/utils"
 import { runDemoAction } from "./demo-client"
 import { AnnouncementBody } from "./announcement-body"
@@ -78,7 +78,9 @@ function MessageDetail({ message, language }: { message: InboxMessage; language:
           {message.updatedAt && <Badge variant="secondary">{updatedLabel[language]}</Badge>}
         </div>
         <CardTitle className="break-words">{content.title}</CardTitle>
-        <CardDescription>{formatDateTime(message.updatedAt ?? message.createdAt, { timeZone })}</CardDescription>
+        <CardDescription><time className="whitespace-nowrap tabular-nums" dateTime={message.createdAt}>
+          {formatMessageTime(message.createdAt, language, { timeZone, full: true })}
+        </time></CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {message.kind === "announcement" ? <AnnouncementBody content={content} /> : <>
@@ -152,8 +154,8 @@ export function MessageInbox({ scope, title = "收件箱", initialMessageId }: {
                 {!message.readAt ? <Badge variant="secondary">未读</Badge> : null}
               </span>
               <span className="break-words font-medium">{localizedAnnouncement(message, language).title}</span>
-              <time className="text-xs text-muted-foreground tabular-nums" dateTime={message.updatedAt ?? message.createdAt}>
-                {formatDateTime(message.updatedAt ?? message.createdAt, { timeZone })}
+              <time className="text-xs whitespace-nowrap text-muted-foreground tabular-nums" dateTime={message.createdAt}>
+                {formatMessageTime(message.createdAt, language, { timeZone })}
               </time>
             </Button>
           )) : <Empty><EmptyHeader><EmptyMedia variant="icon"><BellIcon /></EmptyMedia><EmptyTitle>暂无消息</EmptyTitle><EmptyDescription>发布到当前账号的消息会出现在这里。</EmptyDescription></EmptyHeader></Empty>}

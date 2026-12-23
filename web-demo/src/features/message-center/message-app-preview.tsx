@@ -1,11 +1,11 @@
 "use client"
 
 import Image from "next/image"
-import { Fragment, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useState, type ReactNode } from "react"
 import { ChartLineIcon, ChevronLeftIcon, ChevronRightIcon, Icon, ImageIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useTimezone } from "@/features/preferences/timezone-store"
-import { formatDateTime } from "@/lib/date-time"
+import { formatMessageTime } from "@/lib/date-time"
 import { cn } from "@/lib/utils"
 import { AnnouncementBody } from "./announcement-body"
 import type { AnnouncementLocale, AnnouncementNode, AnnouncementVersion, MessageMetric, MessageSubjectIdentity, SystemMessageRule, SystemVariableRange } from "./demo-types"
@@ -37,6 +37,16 @@ export function MessageAppPreview({ language, subject, rule, content, publishedA
   const [sampleTime] = useState(() => new Date().toISOString())
   const timeZone = useTimezone()
   const time = publishedAt ?? sampleTime
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const refresh = () => setNow(new Date())
+    const timer = window.setInterval(refresh, 10_000)
+    window.addEventListener("focus", refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener("focus", refresh)
+    }
+  }, [])
   const labels = previewLabels[language]
   const sender = subject?.names[language] ?? labels.sender
   const title = content?.title.trim() || labels.untitled
@@ -46,7 +56,7 @@ export function MessageAppPreview({ language, subject, rule, content, publishedA
       <span className="text-[13px] leading-normal wrap-anywhere text-(--app-sender)">{sender}</span>
     </div>
     <div className="flex shrink-0 items-center gap-1.5">
-      <time dateTime={time} className="text-xs whitespace-nowrap text-(--app-muted) tabular-nums">{formatDateTime(time, { timeZone, includeSeconds: false })}</time>
+      <time dateTime={time} className="text-xs whitespace-nowrap text-(--app-muted) tabular-nums">{formatMessageTime(time, language, { timeZone, full: details, now })}</time>
       {!details && <span role="img" aria-label={labels.unread} className="size-[7px] rounded-full bg-(--app-unread)" />}
     </div>
   </div>
