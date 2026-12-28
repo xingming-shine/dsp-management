@@ -4,6 +4,7 @@ import type { DemoDriver, MessageMetric, SystemDemoKind, SystemMessageContent, S
 import { exceptionReasons } from "./system-message-catalog"
 
 type Event = {
+  businessId?: string
   id: string
   variables: Record<string, string>
   titleEn: string
@@ -28,7 +29,7 @@ export function systemDemoEvent(kind: SystemDemoKind, organizationId: string, fl
       const variables = { 运单号: task.waybill.id, 剩余时长: `${remainingMinutes} 分钟`, 问题类型: task.type, 司机: task.driver }
       const id = demoId(task.id)
       return {
-        id, variables, titleEn: "Problem case deadline approaching",
+        id, businessId: task.id, variables, titleEn: "Problem case deadline approaching",
         bodyEn: "Waybill {运单号} has less than 10 hours left to provide evidence or appeal. Case type: {问题类型}. Driver: {司机}. Please act promptly.",
         metrics: [
           { label: "待处理问题件合计", labelEn: "Open problem cases", value: pendingProblemTasks.length },
@@ -43,7 +44,7 @@ export function systemDemoEvent(kind: SystemDemoKind, organizationId: string, fl
       const claim = initialAppealState.appeals.find((item) => item.dspOrgId === organizationId && item.status === "supplement_required")
       if (!claim) return
       return {
-        id: demoId(claim.id),
+        id: demoId(claim.id), businessId: claim.id,
         variables: { 申诉工单号: claim.id }, titleEn: "Claim appeal needs more evidence",
         bodyEn: "Claim appeal {申诉工单号} needs additional documents. Please complete it in DSP Web.",
         metrics: [], webPath: `/finance/claim-appeals?${query({ appealId: claim.id })}`, appAction: "web-guide",
@@ -52,7 +53,7 @@ export function systemDemoEvent(kind: SystemDemoKind, organizationId: string, fl
     case "delivery-exception": {
       if (!fleetDrivers.length) return
       const snapshot = { start: "2026-12-09T05:00:00Z", end: "2026-12-09T21:00:00Z", version: "v1" }
-      const reasonCounts = [[2, 1, 0, 3, 1], [1, 2, 2, 0, 1]]
+      const reasonCounts = [[2, 1, 1, 1, 0], [1, 2, 1, 2, 2]]
       const reasons = (counts: number[]) => exceptionReasons.map(([label, labelEn], index) => ({ label, labelEn, value: counts[index] }))
       const countMetric = (value: number) => ({ label: "派送异常量", labelEn: "Delivery exceptions", value })
       const rows = fleetDrivers.map((driver, index) => {

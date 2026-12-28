@@ -2,6 +2,7 @@ import type { AuthSession } from "@/features/auth/types"
 
 export const mockSession: AuthSession = {
   isSystemAdmin: true,
+  systemRoleIds: ["role-super-manager"],
   user: {
     id: "user-1001",
     name: "John Smith",

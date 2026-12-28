@@ -54,8 +54,10 @@ test("two production instances share inbox, updates, feedback and account prefer
     return (await response.text()).includes('id="message-admin-password"')
   }
   assert.equal(await loginVisible(), true)
-  const inbox = index => request(index, { view: "inbox", ...scope })
-  const post = (index, action, data, admin) => request(index, {}, { action, ...data }, admin)
+  const inbox = index => request(index, { view: "inbox", platform: index ? "app" : "web", ...scope })
+  const post = (index, action, data, admin) => request(index, {
+    platform: data.source === "App" || action === "set-subject-muted" ? "app" : "web",
+  }, { action, ...data }, admin)
   await request(0, { view: "feedback", organizationId: "org-1" }, null, false, 401)
   await request(1, {}, { action: "reset" }, false, 401)
   await session("POST", password + "-invalid", 401)

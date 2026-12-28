@@ -23,13 +23,16 @@ import { formatDateTime } from "@/lib/date-time"
 import { cn } from "@/lib/utils"
 import { useTimezone } from "@/features/preferences/timezone-store"
 import { mockSession } from "@/mocks/session"
+import { MESSAGE_DEMO_ENABLED } from "@/features/message-center/demo-types"
+import { useManagementAccess } from "@/features/message-center/management-access"
+import { demoRequest, runDemoAction } from "@/features/message-center/demo-client"
 import { PermissionTree, PermissionPreviewTree, changePermissionGrants, effectivePermissionCodes, permissionCatalog, selectableCodes, type PermissionNode, type PermissionPlatform } from "@/features/system-management/permission-tree"
-import { initialRolePolicies, migrateOldRolePolicies, migrateV5RolePolicies, migrateV6RolePolicies, ROLE_POLICY_STORAGE_KEY, roleCatalog, superAdminRole, type Role, type RolePolicy } from "@/features/system-management/role-policy-data"
+import { pagePolicies, migrateV7RolePolicies, initialRolePolicies, migrateOldRolePolicies, migrateV5RolePolicies, migrateV6RolePolicies, ROLE_POLICY_STORAGE_KEY, roleCatalog, superAdminRole, type Role, type RolePolicy } from "@/features/system-management/role-policy-data"
 
 type Platform = PermissionPlatform
 type AdmissionFilter = "all" | "allowed" | "blocked"
 type Policy = RolePolicy
-type AuditPermissionType = "页面" | "操作" | "隐私字段" | "未知类型"
+type AuditPermissionType = "应用范围" | "页面" | "操作" | "隐私字段" | "未知类型"
 type PermissionAuditItem = { adjustment: "新增" | "删除"; fieldName: string; permissionType: AuditPermissionType; code: string }
 type HistoryEntry = { id: string; batchId: string; at: string; roleId: string; roleName: string; platform: Platform; changeType: "Web 权限更新" | "App 权限更新"; operator: string | null; permissions: PermissionAuditItem[]; admission?: boolean; source?: string; snapshot?: Policy[Platform] }
 type LegacyPermissionAuditItem = { platform: Platform; change: "配置" | "新增" | "移除"; code: string; label?: string; kind?: string }
@@ -257,18 +260,31 @@ function PermissionPlatformPanel({ platform, policy, onLoginChange, onGrantsChan
   onGrantsChange: (codes: string[], checked: boolean) => void
 }) {
   const name = platform === "web" ? "Web" : "App"
-  const total = selectableCodes(permissionCatalog[platform]).length
-  const selected = selectableCodes(permissionCatalog[platform]).filter((code) => policy.grants.includes(code)).length
+  const codes = selectableCodes(permissionCatalog[platform])
+  const total = codes.length
+  const selected = codes.filter((code) => policy.grants.includes(code)).length
   return <section aria-label={`${name} 权限配置`} className={cn("flex min-h-0 flex-col", platform === "web" && "border-b md:border-r md:border-b-0")}>
     <div className="shrink-0 border-b px-4 py-3">
       <div className="flex items-center justify-between gap-3"><h3 className="text-base font-medium">{name} 权限</h3><span className="text-xs tabular-nums text-muted-foreground">已配置 {selected}/{total} 项</span></div>
       <Field orientation="horizontal" className="mt-3 items-center"><FieldContent><FieldTitle>{name} 登录准入</FieldTitle><FieldDescription className="text-xs">{policy.login ? "允许登录，已配置权限生效" : "禁止登录，已配置权限暂不生效"}</FieldDescription></FieldContent><Switch checked={policy.login} onCheckedChange={onLoginChange} aria-label={`${name} 登录准入`} /></Field>
     </div>
-    <div className="min-h-0 flex-1 px-3 pb-3 md:overflow-y-auto md:overscroll-contain"><PermissionTree platform={platform} grants={policy.grants} onChange={onGrantsChange} /></div>
+    <div className="min-h-0 flex-1 px-3 pb-3 md:overflow-y-auto md:overscroll-contain">
+      <PermissionTree platform={platform} grants={policy.grants} onChange={onGrantsChange} />
+    </div>
   </section>
 }
 
 export function PermissionsDemo() {
+  const { data: access, error } = useManagementAccess()
+  if (MESSAGE_DEMO_ENABLED) {
+    if (error) return <p>{error}</p>
+    if (!access) return <p>正在加载系统权限…</p>
+    if (!access.permissions) return <p>暂无系统权限管理权限</p>
+  }
+  return <RoleEditor />
+}
+
+function RoleEditor() {
   const timeZone = useTimezone()
   const [policies, setPolicies] = useState<Record<string, Policy>>(initialPolicies)
   const [saved, setSaved] = useState<Record<string, Policy>>(initialPolicies)
@@ -294,19 +310,38 @@ export function PermissionsDemo() {
   const [roleListOpen, setRoleListOpen] = useState(true)
   const [mobileList, setMobileList] = useState(false)
   const [history, setHistory] = useState<HistoryEntry[]>([])
+  const [version, setVersion] = useState<number | null>(null)
+
+  async function persist(next: Record<string, Policy>, entries: HistoryEntry[]) {
+    if (version === null) {
+      toast.error("权限尚未加载，请刷新重试")
+      return false
+    }
+    try {
+      const response = MESSAGE_DEMO_ENABLED
+        ? await runDemoAction<{ version: number }>({ action: "save-role-policies", version, policies: next })
+        : { version: version + 1 }
+      setVersion(response.version)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "演示权限保存失败")
+      return false
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ policies: next, history: entries }))
+    } catch { toast.warning("权限已同步，本地操作记录未保存") }
+    window.dispatchEvent(new Event("dsp-role-policies-updated"))
+    return true
+  }
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    const controller = new AbortController()
+    async function load() {
       try {
+        const remote = MESSAGE_DEMO_ENABLED
+          ? await demoRequest<{ version: number; policies: Record<string, Policy> }>({ view: "role-policies" }, undefined, controller.signal)
+          : null
         const current = readStoredState<HistoryEntry>(window.localStorage.getItem(STORAGE_KEY))
-        if (current) {
-          const completeHistory = ensureSuperAdminAppHistory(current.policies, current.history)
-          setPolicies(current.policies)
-          setSaved(current.policies)
-          setHistory(completeHistory)
-          if (completeHistory !== current.history) window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ policies: current.policies, history: completeHistory }))
-          return
-        }
+        const previousV7 = readStoredState<HistoryEntry>(window.localStorage.getItem("dsp-system-permissions-demo-v7"))
         const previousV6 = readStoredState<HistoryEntry>(window.localStorage.getItem(PREVIOUS_STORAGE_KEY))
         const previousV5 = previousV6 ? null : readStoredState<HistoryEntry>(window.localStorage.getItem(EARLIER_STORAGE_KEY))
         const previousV4 = previousV6 || previousV5 ? null : readStoredState<HistoryEntry>(window.localStorage.getItem(OLDER_STORAGE_KEY))
@@ -317,13 +352,24 @@ export function PermissionsDemo() {
         const migratedHistory = oldPolicies
           ? migratePresetHistory(oldPolicies, previousHistory, migratedPolicies, previousV6 ? `理赔申诉操作权限拆分（${INITIALIZATION_VERSION}）` : previousV5 ? `超级管理员全权限初始配置（${INITIALIZATION_VERSION}）` : `Excel 角色矩阵及超级管理员全权限（${INITIALIZATION_VERSION}）`)
           : initializeHistory(migratedPolicies, [])
-        setPolicies(migratedPolicies)
-        setSaved(migratedPolicies)
-        setHistory(migratedHistory)
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ policies: migratedPolicies, history: migratedHistory }))
-      } catch { /* 使用演示初始值 */ }
-    }, 0)
-    return () => window.clearTimeout(timer)
+        const local = pagePolicies(current?.policies ?? migrateV7RolePolicies(previousV7?.policies ?? migratedPolicies))
+        const result = !remote ? { version: 0, policies: local } : !remote.version && (current || previousV7 || oldPolicies)
+          ? await demoRequest<typeof remote>({}, { action: "save-role-policies", policies: local, version: 0 }, controller.signal)
+          : remote
+        if (controller.signal.aborted) return
+        const entries = ensureSuperAdminAppHistory(result.policies, current?.history ?? previousV7?.history ?? migratedHistory)
+        setPolicies(result.policies)
+        setSaved(result.policies)
+        setVersion(result.version)
+        setHistory(entries)
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ policies: result.policies, history: entries }))
+        window.dispatchEvent(new Event("dsp-role-policies-updated"))
+      } catch (error) {
+        if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : "读取角色权限失败")
+      }
+    }
+    void load()
+    return () => controller.abort()
   }, [])
 
   const role = roles.find((item) => item.id === roleId)
@@ -382,7 +428,7 @@ export function PermissionsDemo() {
     if (autoRemoved.length) toast.info(`已同时取消 ${autoRemoved.length} 项依赖该权限的授权`)
   }
 
-  function save() {
+  async function save() {
     if (!roleId || !role) return
     const before = saved[roleId]
     if (!before) return
@@ -408,16 +454,10 @@ export function PermissionsDemo() {
     })
     const next = { ...policies, [roleId]: policy }
     const nextHistory = [...entries, ...history]
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ policies: next, history: nextHistory }))
-    } catch {
-      toast.error("演示权限保存失败，请重试")
-      return
-    }
+    if (!await persist(next, nextHistory)) return
     setPolicies(next)
     setSaved(next)
     setHistory(nextHistory)
-    window.dispatchEvent(new Event("dsp-role-policies-updated"))
     setWorkspaceMode(editReturnTab)
     toast.success("演示权限已保存")
   }
@@ -444,7 +484,7 @@ export function PermissionsDemo() {
     setNewRoleId(null)
   }
 
-  function saveNewRole() {
+  async function saveNewRole() {
     if (!newRoleId || !newRole || saved[newRoleId]) return
     const batchId = crypto.randomUUID()
     const at = new Date().toISOString()
@@ -463,12 +503,7 @@ export function PermissionsDemo() {
     }))
     const next = { ...saved, [newRoleId]: newRolePolicy }
     const nextHistory = [...entries, ...history]
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ policies: next, history: nextHistory }))
-    } catch {
-      toast.error("演示权限保存失败，请重试")
-      return
-    }
+    if (!await persist(next, nextHistory)) return
     setPolicies(next)
     setSaved(next)
     setHistory(nextHistory)

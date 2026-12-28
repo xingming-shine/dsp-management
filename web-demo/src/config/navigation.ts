@@ -353,6 +353,7 @@ export const systemNavigation: NavigationItem = {
   children: [
     { id: "system-permissions", label: "系统权限", icon: ShieldCheckIcon, href: "/system/permissions", status: "available" },
     { id: "app-releases", label: "App 版本发布", icon: SmartphoneIcon, href: "/system/app-releases", status: "available" },
-    ...(MESSAGE_DEMO_ENABLED ? [{ id: "message-settings", label: "消息中心管理", icon: MessageSquareTextIcon, href: "/system/message-center", status: "available" as const }] : []),
+    ...(MESSAGE_DEMO_ENABLED ? [{ id: "message-settings", label: "GOFO 统一消息中心", icon: MessageSquareTextIcon, href: "/system/message-center", status: "available" as const },
+      { id: "user-feedback", label: "用户反馈管理", icon: MessageSquareTextIcon, href: "/system/user-feedback", status: "available" as const }] : []),
   ],
 }

@@ -13,7 +13,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { announcementLink, announcementTextColors, isAnnouncementTextColor } from "./announcement-content"
-import { ANNOUNCEMENT_BODY_MAX_LENGTH, ANNOUNCEMENT_IMAGE_MAX_BYTES, type AnnouncementDocument, type AnnouncementLocale } from "./demo-types"
+import { MESSAGE_BODY_MAX_LENGTH, ANNOUNCEMENT_IMAGE_MAX_BYTES, type AnnouncementDocument, type AnnouncementLocale } from "./demo-types"
 
 const imageTypes = ["image/png", "image/jpeg", "image/webp"]
 const extensions = [
@@ -249,7 +249,7 @@ export function AnnouncementRichTextEditor({ initial, language, autoFocus, onCha
       }} />
       <EditorContent editor={editor} />
     </div>
-    <FieldDescription id={id}>正文最多 {ANNOUNCEMENT_BODY_MAX_LENGTH} 字符。支持 PNG、JPEG、WebP，单张不超过 2 MB。</FieldDescription>
+    <FieldDescription id={id}>正文最多 {MESSAGE_BODY_MAX_LENGTH} 字符。支持 PNG、JPEG、WebP，单张不超过 2 MB。</FieldDescription>
     {imageError && <FieldError>{imageError}</FieldError>}
   </div>
 }

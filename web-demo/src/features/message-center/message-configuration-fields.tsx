@@ -4,13 +4,12 @@ import { useId } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { readSavedRolePolicies, roleCatalog, type Role } from "@/features/system-management/role-policy-data"
+import { roleCatalog, type Role } from "@/features/system-management/role-policy-data"
 import { announcementLanguageLabels } from "./announcement-content"
-import { announcementLocales, type AnnouncementLocale } from "./demo-types"
+import { announcementLocales, type DemoCatalog, type AnnouncementLocale } from "./demo-types"
 
-export function availableMessageRoles() {
-  const policies = readSavedRolePolicies()
-  return roleCatalog.filter(({ id }) => Boolean(policies?.[id]))
+export function availableMessageRoles(catalog: DemoCatalog) {
+  return roleCatalog.filter(({ id }) => catalog.configuredRoles.includes(id))
 }
 
 export function MessageRoleFields({ options, values, onChange }: {

@@ -1,20 +1,26 @@
 import { AsyncLocalStorage } from "node:async_hooks"
+import { initialPresentation, parseRegistration, registrationChange, RegistrationError, type RegistrationGrant } from "./scene-registration"
 import { runWithSnapshot } from "./demo-database"
 import { messageCutoff, messageWindow } from "./message-window"
 import { feedbackSamples } from "./feedback-samples"
 import { feedbackCutoff, type FeedbackQuery } from "./feedback"
 import { randomUUID } from "node:crypto"
 import { mockSession } from "@/mocks/session"
-import { roleCatalog } from "@/features/system-management/role-policy-data"
+import { permissionMatrix, type MatrixPlatform } from "@/features/system-management/permission-matrix"
+import { DSP_APPLICATION, messageApplications, messagePages, type ManagedApplication } from "./message-applications"
+import { initialRolePolicies, pagePolicies, superAdminRole, roleCatalog, type RolePolicy } from "@/features/system-management/role-policy-data"
 import { initialStaffRows } from "@/features/team/staff/mock-data"
-import { announcementFormat, SUBJECT_AVATAR_MAX_BYTES, SUBJECT_AVATAR_TYPES, systemDemoKinds } from "./demo-types"
+import { MESSAGE_BODY_MAX_LENGTH, MESSAGE_TITLE_MAX_LENGTH, METRIC_NAME_MAX_LENGTH, announcementFormat, announcementLocales, SUBJECT_AVATAR_MAX_BYTES, SUBJECT_AVATAR_TYPES, systemDemoKinds } from "./demo-types"
 import { DEFAULT_MANUAL_SUBJECT_ID, canonicalSubjectId, defaultSubjectAvatar, initialMessageSubjects, normalizeSystemTemplate, upstreamRules, systemCopyWithRanges, systemRecipientRoleLabel } from "./system-message-catalog"
+import { localizedSnapshot, metricSnapshot, systemVariables } from "./system-message-translations"
+import { publishedTargets, terminalAction, webTargets, newRule, sceneContent, valueGroupError, eventError, sceneExample, sceneOf, sceneMetricKeys, preset, emptyScene, type Scene, type SceneEvent, type DriverRow } from "./message-scene"
 import { systemDemoEvent } from "./system-demo-events"
 import { inboxPreviewEvent, legacyPreviewBodyRanges } from "./inbox-preview-events"
-import { announcementLanguageLabels, firstIncompleteAnnouncementLanguage } from "./announcement-content"
+import { announcementLanguageLabels, announcementVersions, firstIncompleteAnnouncementLanguage } from "./announcement-content"
 import { manualAnnouncementSamples, manualSampleContent } from "./manual-announcement-samples"
 import type {
   AnnouncementDraft,
+  AnnouncementLocale,
   AnnouncementAudience,
   AnnouncementContent,
   AnnouncementHistoryEntry,
@@ -46,7 +52,7 @@ const managerId = mockSession.user.id
 const manualStaff = [
   ...initialStaffRows,
   ...fleets.map(({ id }) => ({
-    organizationId: id, userId: managerId, roleIds: ["role-owner", "role-manager"], employmentStatus: "active",
+    organizationId: id, userId: managerId, name: mockSession.user.name, roleIds: ["role-owner", "role-manager"], employmentStatus: "active",
   })),
 ]
 const drivers: DemoDriver[] = [
@@ -102,14 +108,19 @@ const SCENARIO_SAMPLE_VERSION = 4
 const systemCopyFields = ["title", "body", "titleEn", "bodyEn"] as const
 
 function systemMessageCopy(rule: SystemMessageRule, event: { variables: Record<string, string> }) {
-  const render = (template: SystemMessageTemplate) => ({
-    title: systemCopyWithRanges(template.title, event.variables),
-    body: systemCopyWithRanges(template.body, event.variables),
-  })
-  const zh = render(rule.translations.zh)
-  const en = render(rule.translations.en)
-  const es = render(rule.translations.es)
+  const render = (language: AnnouncementLocale) => {
+    const template = rule.translations[language]
+    const variables = systemVariables(event.variables, language)
+    return {
+      title: systemCopyWithRanges(template.title, variables),
+      body: systemCopyWithRanges(template.body, variables),
+    }
+  }
+  const zh = render("zh")
+  const en = render("en")
+  const es = render("es")
   return {
+    localizedVariables: true,
     title: zh.title.text, body: zh.body.text, titleEn: en.title.text, bodyEn: en.body.text,
     translations: {
       zh: { title: zh.title.text, body: zh.body.text },
@@ -123,7 +134,14 @@ function systemMessageCopy(rule: SystemMessageRule, event: { variables: Record<s
 interface PublicationRecipient {
   accountId: string
   readAt: string | null
+  firstReadPlatform?: MatrixPlatform
+  receipt?: {
+    name: string
+    fleets: { id: string; name: string }[]
+    roles: string[]
+  }
   phoneRemindedAt?: string
+  deviceLanguages?: Record<string, AnnouncementLocale>
   reminderSuppressed?: true
   organizationIds?: string[]
 }
@@ -159,6 +177,9 @@ interface FeedbackExportLog {
 }
 
 interface DemoState {
+  rolePolicies?: Record<string, RolePolicy>
+  policyVersion?: number
+  devices?: Array<{ id: string; accountId: string; language: AnnouncementLocale; reportedAt: number }>
   mutedSubjects?: Map<string, Set<string>>
   publications: Publication[]
   feedback: FeedbackEntry[]
@@ -169,12 +190,34 @@ interface DemoState {
   deletedManualSampleIds?: Set<string>
 }
 
-const processState = globalThis as typeof globalThis & { dspMessageDemoState?: DemoState }
-const state = processState.dspMessageDemoState ??= { publications: [], feedback: [] }
+// Legacy snapshots keep the DSP data at the root. Extra applications use independent
+// partitions. Policies and the standalone feedback module always use the root.
+interface MessageStore extends DemoState {
+  applications?: Record<string, DemoState>
+}
 
-const requestState = new AsyncLocalStorage<DemoState>()
-function currentState() {
+const processState = globalThis as typeof globalThis & { dspMessageDemoState?: MessageStore }
+const state: MessageStore = processState.dspMessageDemoState ??= { publications: [], feedback: [] }
+
+if (state.rolePolicies) state.rolePolicies = pagePolicies(state.rolePolicies)
+const requestState = new AsyncLocalStorage<MessageStore>()
+const applicationContext = new AsyncLocalStorage<string>()
+function rootState() {
   return requestState.getStore() ?? state
+}
+
+function currentState(): DemoState {
+  const root = rootState()
+  const appCode = applicationContext.getStore() ?? DSP_APPLICATION
+  if (appCode === DSP_APPLICATION) return root
+  const applications = root.applications ??= {}
+  return applications[appCode] ??= { publications: [], feedback: [] }
+}
+
+export function withManagementApplication<T>(appCode: string, operation: (app: ManagedApplication) => T) {
+  const application = managementAccess().applications.find(app => app.appCode === appCode)
+  if (!application) throw new MessageDemoError("无权管理此应用。", 403)
+  return applicationContext.run(appCode, () => operation(application))
 }
 
 type StoredState = Omit<DemoState, "mutedSubjects" | "deletedManualSampleIds"> & {
@@ -182,12 +225,51 @@ type StoredState = Omit<DemoState, "mutedSubjects" | "deletedManualSampleIds"> &
   deletedManualSampleIds?: string[]
 }
 
-function encode(data: DemoState) {
-  return JSON.stringify({
+function storePartition(data: DemoState): StoredState {
+  return {
     ...data,
     mutedSubjects: data.mutedSubjects && Array.from(data.mutedSubjects, ([id, subjects]) => [id, [...subjects]]),
     deletedManualSampleIds: data.deletedManualSampleIds && [...data.deletedManualSampleIds],
-  } satisfies StoredState)
+  }
+}
+
+// Upgrade only the stored contract. Keep operator translations, scope and activation.
+function normalizeSavedScenes(data: Pick<DemoState, "rules">) {
+  for (const rule of Object.values(data.rules ?? {})) {
+    if (!rule?.scene || Array.isArray(rule.scene.variables)) continue
+    const old = rule.scene as Scene & { fields?: {code:string;name:string;sample:string;type:string}[] }
+    if (preset(rule.kind)) {
+      rule.scene = { ...sceneOf({...rule,scene:undefined}), version:old.version }
+    } else {
+      const variables = (old.fields ?? []).map(({code,name,sample,type})=>({
+        code,name,example:type==="boolean"?sample==="true":type==="integer"||type==="number"?Number(sample):sample,
+      }))
+      const metrics = old.cards.flatMap(card=>variables.filter(f=>f.code===card.code))
+      const driverMetrics = Object.entries(rule.metricNames.drivers).map(([code,labels])=>({code,name:labels.zh,example:0}))
+      rule.scene = { ...emptyScene, version:old.version,name:old.name,sceneCode:old.sceneCode,sourceSystem:old.sourceSystem,
+        web:old.web,app:old.app,cards:old.cards,detail:old.detail,variables,metrics,driverMetrics,supportDriverDetail:!!driverMetrics.length }
+    }
+    rule.variables=rule.scene.variables.map(f=>f.name)
+  }
+}
+
+normalizeSavedScenes(state)
+for (const app of Object.values(state.applications ?? {})) normalizeSavedScenes(app)
+
+function restorePartition(stored: StoredState): DemoState {
+  normalizeSavedScenes(stored)
+  return {
+    ...stored,
+    mutedSubjects: stored.mutedSubjects && new Map(stored.mutedSubjects.map(([id, subjects]) => [id, new Set(subjects)])),
+    deletedManualSampleIds: stored.deletedManualSampleIds && new Set(stored.deletedManualSampleIds),
+  }
+}
+
+function encode({ applications, ...dsp }: MessageStore) {
+  return JSON.stringify({
+    ...storePartition(dsp),
+    applications: applications && Object.fromEntries(Object.entries(applications).map(([key, app]) => [key, storePartition(app)])),
+  })
 }
 
 export async function withMessageStore<T>(operation: () => T | Promise<T>): Promise<T> {
@@ -198,17 +280,15 @@ export async function withMessageStore<T>(operation: () => T | Promise<T>): Prom
   }
   try {
     return await runWithSnapshot(url, () => encode(state), async snapshot => {
-      const stored: StoredState = JSON.parse(snapshot)
-      const data: DemoState = {
-        ...stored,
-        mutedSubjects: stored.mutedSubjects && new Map(stored.mutedSubjects.map(([id, subjects]) => [id, new Set(subjects)])),
-        deletedManualSampleIds: stored.deletedManualSampleIds && new Set(stored.deletedManualSampleIds),
-      }
+      const { applications, ...dsp }: StoredState & { applications?: Record<string, StoredState> } = JSON.parse(snapshot)
+      const data: MessageStore = restorePartition(dsp)
+      if (data.rolePolicies) data.rolePolicies = pagePolicies(data.rolePolicies)
+      if (applications) data.applications = Object.fromEntries(Object.entries(applications).map(([key, app]) => [key, restorePartition(app)]))
       const result = await requestState.run(data, operation)
       return { result, snapshot: encode(data) }
     })
   } catch (error) {
-    if (error instanceof MessageDemoError) throw error
+    if (error instanceof MessageDemoError || error instanceof RegistrationError) throw error
     console.error("DSP message operation failed", error instanceof Error ? error.name : "unknown")
     throw new MessageDemoError("消息中心暂时不可用，请稍后重试。", 503)
   }
@@ -242,6 +322,20 @@ export class MessageDemoError extends Error {
   }
 }
 
+function validateMessageLengths(versions: Partial<Record<AnnouncementLocale, SystemMessageTemplate>>, stage = "", status = 400) {
+  for (const locale of announcementLocales) {
+    const copy = versions[locale]
+    if (!copy) continue
+    const prefix = announcementLanguageLabels[locale] + " " + stage
+    if (copy.title.length > MESSAGE_TITLE_MAX_LENGTH) {
+      throw new MessageDemoError(`${prefix}消息标题最多允许 ${MESSAGE_TITLE_MAX_LENGTH} 个字符。`, status)
+    }
+    if (copy.body.length > MESSAGE_BODY_MAX_LENGTH) {
+      throw new MessageDemoError(`${prefix}消息正文最多允许 ${MESSAGE_BODY_MAX_LENGTH} 个字符。`, status)
+    }
+  }
+}
+
 function requireFleet(id: string) {
   const fleet = fleets.find((item) => item.id === id)
   if (!fleet) throw new MessageDemoError("找不到该车队。", 404)
@@ -268,6 +362,108 @@ function scopeIdentity(scope: DemoInboxScope) {
   return { organizationId, accountId }
 }
 
+export function roleSnapshot() {
+  const data = rootState()
+  return { policies: data.rolePolicies ?? initialRolePolicies, version: data.policyVersion ?? 0 }
+}
+
+export function saveRoleSnapshot(input: unknown, version: unknown) {
+  if (version !== roleSnapshot().version) throw new MessageDemoError("权限已变更，请刷新后重试。", 409)
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new MessageDemoError("角色配置格式错误。")
+  const policies = input as Record<string, RolePolicy>
+  const ids = new Set([...roleCatalog, superAdminRole].map(role => role.id))
+  if (Object.keys(roleSnapshot().policies).some(id => !policies[id])) throw new MessageDemoError("不能删除已配置的角色。")
+  for (const [id, policy] of Object.entries(policies)) {
+    if (!ids.has(id)) throw new MessageDemoError("未知角色。")
+    for (const platform of ["web", "app"] as const) {
+      const entry = policy?.[platform]
+      const allowed = permissionMatrix[platform]
+      if (typeof entry?.login !== "boolean" || !Array.isArray(entry.grants) ||
+          entry.grants.some(code => !allowed.some(row => row.code === code)) ||
+          (entry.grants.includes("system.feedback.export") && !entry.grants.includes("system.feedback.read"))) {
+        throw new MessageDemoError("权限码未登记、平台不匹配或缺少依赖权限。")
+      }
+    }
+  }
+  const data = rootState()
+  data.rolePolicies = pagePolicies(policies)
+  data.policyVersion = (data.policyVersion ?? 0) + 1
+  for (const partition of [data, ...Object.values(data.applications ?? {})]) {
+    cancelDisallowedReminders(partition)
+  }
+  return roleSnapshot()
+}
+
+function cancelDisallowedReminders(data: DemoState) {
+  for (const publication of data.publications) {
+    if (!publication.phoneReminderAt) continue
+    for (const recipient of publication.recipients) {
+      if (!phoneAllowed(publication, recipient)) recipient.reminderSuppressed = true
+    }
+    if (!publication.recipients.some(item => canRemind(item, senderId(publication)))) delete publication.phoneReminderAt
+  }
+}
+
+// Only combine roles assigned to this workspace by the session, never roles from the request.
+function workspaceGrants(platform: MatrixPlatform, roleIds: string[]) {
+  const { policies } = roleSnapshot()
+  return new Set(roleIds.flatMap(id => policies[id]?.[platform]?.login ? policies[id][platform].grants : []))
+}
+
+export function managementAccess() {
+  const grants = workspaceGrants("web", mockSession.systemRoleIds)
+  const has = (code: string) => grants.has(code)
+  const feedback = has("system.feedback.read")
+  const pages = {
+    system: has(messagePages.system),
+    manual: has(messagePages.manual),
+    subjects: has(messagePages.subjects),
+  }
+  // Applications partition data. The same granted pages apply to every registered app.
+  const applications = Object.values(pages).some(Boolean)
+    ? messageApplications.map(app => ({ ...app, ...pages }))
+    : []
+  return {
+    permissions: Boolean(mockSession.isSystemAdmin && has("mock.web.excel_30")),
+    applications,
+    exportRecipients: pages.manual && mockSession.permissions.includes("download_file"),
+    feedback, exportFeedback: feedback && has("system.feedback.export") && mockSession.permissions.includes("download_file"),
+  }
+}
+
+function fleetGrants(platform: MatrixPlatform, organizationId: string, accountId: string) {
+  const roles = manualStaff.filter(row => row.organizationId === organizationId && row.userId === accountId &&
+    row.employmentStatus === "active").flatMap(row => row.roleIds)
+  return workspaceGrants(platform, roles)
+}
+
+export function fleetAccess(platform: MatrixPlatform, organizationId: string, accountId = managerId) {
+  const grants = fleetGrants(platform, organizationId, accountId)
+  return {
+    messages: grants.has(`${platform}.messages.read`),
+    assistant: grants.has(`${platform}.assistant.use`),
+  }
+}
+
+function phoneAllowed(publication: Publication, recipient: PublicationRecipient) {
+  return (recipient.organizationIds ?? [publication.message.organizationId]).some(org =>
+    fleetAccess("app", org, recipient.accountId).messages)
+}
+
+function canOpenBusiness(kind: string, platform: MatrixPlatform, org: string, account: string) {
+  const grants = fleetGrants(platform, org, account)
+  const web = platform === "web"
+  if (kind.startsWith("problem-")) return grants.has(web ? "mock.web.excel_11" : "mock.app.excel_06")
+  if (kind.startsWith("driver-")) return grants.has(web ? "team.driver.read" : "mock.app.excel_05")
+  if (kind.startsWith("claim-") || kind.startsWith("withdrawal-")) {
+    return fleetGrants("web", org, account).has(kind.startsWith("claim-") ? "finance.claim_appeals.read" : "mock.web.excel_21")
+  }
+  if (kind === "pickup-task") return grants.has(web ? "live_dashboard.read" : "app.tasks.read")
+  if (kind === "delivery-exception" || kind === "pod-alert") return grants.has(web ? "live_dashboard.read" :
+    kind === "pod-alert" ? "mock.app.excel_07" : "mock.app.excel_12")
+  return grants.has(web ? "data_cockpit.read" : "mock.app.excel_17")
+}
+
 function recipientInScope(publication: Publication, organizationId: string, accountId: string) {
   return publication.recipients.find((recipient) => recipient.accountId === accountId &&
     (recipient.organizationIds ?? [publication.message.organizationId]).includes(organizationId))
@@ -288,6 +484,17 @@ function publish(
     phoneReminderAt: existing.phoneReminderAt,
   }
 
+  const names = message.system && isSystemMessageKind(message.kind) ? messageRule(message.kind).metricNames : undefined
+  if (message.system) {
+    message.system = {
+      ...message.system,
+      metrics: message.system.metrics.map(metric => metricSnapshot(metric, names?.summary)),
+      driverMetricNames: message.system.allowDriverDrill ? names?.drivers : undefined,
+    }
+  }
+  if (businessDetails?.drivers) {
+    businessDetails = { ...businessDetails, drivers: businessDetails.drivers.map(driver => snapshotDriver(driver, names?.drivers)) }
+  }
   const publication: Publication = {
     message: { ...message, createdAt: message.createdAt ?? new Date().toISOString() },
     recipients: [...new Set(accountIds)].map((accountId) => ({ accountId, readAt: null })),
@@ -355,14 +562,36 @@ export function setSubjectMuted(scope: DemoInboxScope, id: string, muted: boolea
   return { mutedSubjectIds: [...ids] }
 }
 
+// Each simulated device has its own language, independent of the PC and other devices.
+export function registerPhoneLanguage(scope: DemoInboxScope, id: string, locale: unknown, reportedAt: unknown) {
+  if (scope.viewer !== "dsp" || !/^[a-f0-9-]{36}$/.test(id) || typeof reportedAt !== "number" || !Number.isSafeInteger(reportedAt)) {
+    throw new MessageDemoError("模拟设备信息无效。")
+  }
+  const { accountId } = scopeIdentity(scope)
+  const devices = currentState().devices ??= []
+  const previous = devices.findIndex(device => device.id === id)
+  if (previous >= 0 && devices[previous].reportedAt > reportedAt) return { language: devices[previous].language }
+  const code = typeof locale === "string" ? locale.toLowerCase().split(/[-_]/)[0] : ""
+  const language: AnnouncementLocale = code === "zh" || code === "es" ? code : "en"
+  if (previous >= 0) devices.splice(previous, 1)
+  devices.unshift({ id, accountId, language, reportedAt })
+  // Bound the number of ephemeral browser sessions in the shared demo.
+  if (devices.length > 100) devices.length = 100
+  return { language }
+}
+
 function deliverPhoneReminder(publication: Publication, at: string) {
   delete publication.phoneReminderAt
   if (publication.cancelled || !messageWindow(Date.parse(at))(publication.message.createdAt)) return 0
   let remindedCount = 0
   const subjectId = senderId(publication)
   for (const recipient of publication.recipients) {
-    if (!canRemind(recipient, subjectId)) continue
+    if (!phoneAllowed(publication, recipient) || !canRemind(recipient, subjectId)) continue
+    // Recheck device ownership at dispatch. Multiple phones count as one recipient.
+    const devices = currentState().devices?.filter(device => device.accountId === recipient.accountId)
+    if (!devices?.length) continue
     recipient.phoneRemindedAt = at
+    recipient.deviceLanguages = Object.fromEntries(devices.map(device => [device.id, device.language]))
     remindedCount++
   }
   return remindedCount
@@ -391,7 +620,8 @@ function schedulePhoneReminder(publication: Publication, avoidRest: boolean, sim
   const subjectId = senderId(publication)
   // Keep the decision for this send even if the account unmutes before 08:00.
   for (const recipient of publication.recipients) {
-    if (subjectId && state.mutedSubjects?.get(recipient.accountId)?.has(subjectId)) recipient.reminderSuppressed = true
+    if (!phoneAllowed(publication, recipient) || !state.devices?.some(device => device.accountId === recipient.accountId) ||
+      (subjectId && state.mutedSubjects?.get(recipient.accountId)?.has(subjectId))) recipient.reminderSuppressed = true
     else delete recipient.reminderSuppressed
   }
   if (!publication.recipients.some(item => canRemind(item, subjectId))) return
@@ -414,7 +644,7 @@ export function simulatePhoneReminder(messageId: string) {
 }
 
 export function demoCatalog(): DemoCatalog {
-  return { fleets, drivers }
+  return { fleets, drivers, configuredRoles: roleCatalog.filter(role => roleSnapshot().policies[role.id]).map(role => role.id) }
 }
 
 export function demoHistory() {
@@ -519,7 +749,11 @@ export function setMessageSubjectEnabled(id: string, enabled: boolean) {
   const associated = demoMessageSettings().filter((rule) => rule.subjectId === subject.id)
   if (!enabled) {
     const rules = state.rules ??= {}
-    for (const rule of associated) rules[rule.kind] = { ...rule, enabled: false }
+    for (const rule of associated) {
+      if (!rule.enabled) continue
+      const scene = sceneOf(rule)
+      rules[rule.kind] = { ...rule, enabled: false, scene: { ...scene, version: scene.version + 1 } }
+    }
     cancelPendingPhoneReminders(({ message }) => (message.subject ?? message.system?.subject)?.id === subject.id ||
       associated.some((rule) => rule.kind === message.kind))
   }
@@ -528,22 +762,40 @@ export function setMessageSubjectEnabled(id: string, enabled: boolean) {
 }
 
 export function demoMessageSettings() {
-  return Array.from(registeredRules.keys(), messageRule)
+  const custom = Object.values(currentState().rules ?? {}).filter((rule): rule is SystemMessageRule => !!rule?.kind.startsWith("scene:"))
+  return [...custom.reverse(), ...Array.from(registeredRules.keys(), messageRule)]
+}
+
+// Use the same fleet and event data as the admin simulator and the first inbox samples.
+export function messagePreviewSettings() {
+  const organizationId = "org-1"
+  const fleetDrivers = drivers.filter(driver => driver.organizationId === organizationId)
+  return demoMessageSettings().map(rule => {
+    const scene = sceneOf(rule)
+    return { ...rule, definitionVersion:rule.definitionVersion??1, scene,
+      variables:allowedTokens(scene), content: configuredContent(rule, organizationId, fleetDrivers) }
+  })
 }
 
 function messageRule(kind: SystemMessageKind): SystemMessageRule {
   const state = currentState()
   const registered = registeredRules.get(kind)
-  if (!registered) throw new MessageDemoError("系统消息类型未登记。", 404)
   const saved = state.rules?.[kind]
+  if (saved?.scene) return saved
+  if (!registered) throw new MessageDemoError("系统消息类型未登记。", 404)
   if (!saved) return registered
   const { title, body, enabled, allowDriverDrill, delayDuringRest } = saved
   const zh = { title: normalizeSystemTemplate(title), body: normalizeSystemTemplate(body) }
   const targetScope = saved.targetScope ?? (fleets.every(({ id }) => saved.organizationIds.includes(id)) ? "all" : "selected")
   const roleIds = saved.roleIds ?? registered.roleIds
+  // Keep the current catalog's keys and order when a saved rule predates a field change.
+  const namesFor = (group: keyof SystemMessageRule["metricNames"]) =>
+    Object.fromEntries(Object.entries(registered.metricNames[group]).map(([code, defaults]) =>
+      [code, saved.metricNames?.[group]?.[code] ?? defaults]))
   return {
     ...registered, ...zh, enabled, allowDriverDrill, delayDuringRest, targetScope,
     description: saved.description ?? registered.description,
+    metricNames: { summary: namesFor("summary"), drivers: namesFor("drivers") },
     organizationIds: targetScope === "all" ? [] : saved.organizationIds,
     roleIds, recipients: systemRecipientRoleLabel(roleIds),
     translations: { ...registered.translations, ...saved.translations, zh },
@@ -551,13 +803,101 @@ function messageRule(kind: SystemMessageKind): SystemMessageRule {
   }
 }
 
+function validatedMetricNames(value: unknown, registered: SystemMessageRule["metricNames"]) {
+  const fields = (input: unknown, keys: string[]) => {
+    if (!input || typeof input !== "object" || Array.isArray(input) ||
+      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))) {
+      throw new MessageDemoError("请按场景登记的指标编码填写完整的三语名称。")
+    }
+    return input as Record<string, unknown>
+  }
+  const groups = fields(value, ["summary", "drivers"])
+  const validateGroup = (group: keyof typeof registered) => {
+    const codes = Object.keys(registered[group])
+    const entries = fields(groups[group], codes)
+    return Object.fromEntries(codes.map(code => {
+      const names = fields(entries[code], ["zh", "en", "es"])
+      const read = (language: "zh" | "en" | "es") => {
+        const text = names[language]
+        if (typeof text !== "string" || !text.trim() || text.trim().length > METRIC_NAME_MAX_LENGTH || /[\r\n]/.test(text)) {
+          throw new MessageDemoError(`${code} 的${announcementLanguageLabels[language]}名称应为 1～${METRIC_NAME_MAX_LENGTH} 个字符的单行文本。`)
+        }
+        return text.trim()
+      }
+      return [code, { zh: read("zh"), en: read("en"), es: read("es") }]
+    }))
+  }
+  return { summary: validateGroup("summary"), drivers: validateGroup("drivers") }
+}
+
+function configuredContent(rule:SystemMessageRule, organizationId:string, people:DemoDriver[], event?: SceneEvent) {
+  const scene=sceneOf(rule)
+  const source=registeredRules.get(rule.kind)
+  const base=source ? inboxPreviewEvent({...source,allowDriverDrill:true},organizationId,people,"preview",0) : undefined
+  // Preview uses synthetic values only. A submitted event never inherits sample rows.
+  const previewDrivers = !event && scene.supportDriverDetail
+    ? base?.details?.drivers ?? people.slice(0, 1).map(({id, name}) => ({
+        id, name, metrics: scene.driverMetrics.map(f => ({
+          code: f.code, label: f.name, value: typeof f.example === "boolean" ? String(f.example) : f.example,
+        })),
+      }))
+    : undefined
+  return sceneContent(rule,scene,{
+    ...rule.content, sampleVariables:base?.variables??{},
+    metrics:base?.system.metrics.map(m=>metricSnapshot(m))??[], previewDrivers,
+  },event)
+}
+
+function allowedTokens(scene:Scene) {
+  return scene.variables.map(f=>f.name)
+}
+
+export function registerSystemScene(grant: RegistrationGrant, input: unknown) {
+  if (!messageApplications.some(app=>app.appCode===grant.appCode)) throw new RegistrationError(403,"应用不可用。")
+  const definition=parseRegistration(input,grant)
+  return applicationContext.run(grant.appCode,()=>{
+    const existing=demoMessageSettings().find(rule=>sceneOf(rule).sceneCode===definition.sceneCode)
+    const outcome=registrationChange(existing,definition)
+    const kind=existing?.kind??`scene:${definition.sceneCode}`
+    const old=existing && sceneOf(existing)
+    const scene:Scene=old?{...old,name:definition.name,variables:definition.variables,metrics:definition.metrics,
+      driverMetrics:definition.driverMetrics}:initialPresentation(definition,grant)
+    const result={sceneCode:scene.sceneCode,outcome,enabled:existing?.enabled??false}
+    if(outcome==="UNCHANGED")return result
+    const rule:SystemMessageRule={
+      ...(existing??newRule(kind)),kind,scene,name:scene.name,definitionVersion:existing?(existing.definitionVersion??1)+1:1,
+      variables:allowedTokens(scene), supportsDriverDrill:scene.supportDriverDetail,
+      metricNames:existing?.metricNames??sceneMetricKeys(scene),
+    }
+    const rules=currentState().rules??={}
+    rules[kind]=rule
+    return result
+  })
+}
+
+function prepareScene(original:SystemMessageRule, raw:unknown) {
+  const before=sceneOf(original)
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).length !== 2 ||
+      !Object.hasOwn(raw, "version") || !Object.hasOwn(raw, "definitionVersion"))
+    throw new MessageDemoError("指标和跳转规则由业务系统接入时确定，后台只能提交版本信息。")
+  const {version,definitionVersion} = raw as {version:number; definitionVersion:number}
+  if(version!==before.version || definitionVersion!==(original.definitionVersion??1))
+    throw new MessageDemoError("场景定义或配置已更新，请重新打开。",409)
+  const scene = {...before,version:version+1}
+  const rule = {...original,scene,definitionVersion,variables:allowedTokens(scene)}
+  return {...rule,content:configuredContent(rule,"org-1",drivers.filter(d=>d.organizationId==="org-1"))}
+}
+
 type SystemRuleUpdate =
   Pick<SystemMessageRule, "title" | "body" | "enabled" | "allowDriverDrill" | "delayDuringRest" | "organizationIds" | "subjectId">
+  & { metricNames?: unknown }
   & Partial<Pick<SystemMessageRule, "description" | "targetScope" | "roleIds" | "translations">>
 
-export function saveMessageRule(kind: SystemMessageKind, input: SystemRuleUpdate) {
+export function saveMessageRule(kind: SystemMessageKind, input: SystemRuleUpdate, config:unknown) {
   const state = currentState()
-  const previous = messageRule(kind)
+  const original=messageRule(kind)
+  if(!input.translations || !input.metricNames)throw new MessageDemoError("请提供完整的消息配置。")
+  const previous=prepareScene(original,config)
   const subject = requireSubject(input.subjectId)
   if (input.enabled && !subject.enabled) {
     throw new MessageDemoError("请先启用该消息主体，再启用系统消息。", 409)
@@ -568,28 +908,40 @@ export function saveMessageRule(kind: SystemMessageKind, input: SystemRuleUpdate
   if (targetScope === "selected" && !organizationIds.length) throw new MessageDemoError("请至少选择一个目标 DSP。")
 
   const roleIds = [...new Set(input.roleIds ?? previous.roleIds)]
-  if (!roleIds.length || roleIds.some((id) => !roleCatalog.some((role) => role.id === id))) {
+  if (!roleIds.length || roleIds.some((id) => !roleCatalog.some((role) => role.id === id && roleSnapshot().policies[id]))) {
     throw new MessageDemoError("请选择有效的目标角色。")
   }
   const templates = input.translations ?? { ...previous.translations, zh: { title: input.title, body: input.body } }
+  validateMessageLengths(templates)
   const translations = {
     zh: normalizeRuleTemplate(templates.zh, previous),
     en: normalizeRuleTemplate(templates.en, previous),
     es: normalizeRuleTemplate(templates.es, previous),
   }
   const rule = {
-    ...previous, ...input, ...translations.zh, translations, subjectId: subject.id, targetScope, organizationIds, roleIds,
+    ...previous, ...translations.zh, translations,
+    description:input.description??previous.description, enabled:input.enabled,delayDuringRest:input.delayDuringRest,
+    subjectId: subject.id, targetScope, organizationIds, roleIds,
+    metricNames: input.metricNames === undefined ? previous.metricNames : validatedMetricNames(input.metricNames, previous.metricNames),
     recipients: systemRecipientRoleLabel(roleIds), allowDriverDrill: previous.supportsDriverDrill && input.allowDriverDrill,
+  }
+  if(rule.scene) {
+    const request=sceneExample(rule.scene,kind)
+    const error=eventError(rule.scene,request)
+    if(error) throw new MessageDemoError(error)
+    const rendered=systemMessageCopy(rule,{variables:rule.content.sampleVariables})
+    validateMessageLengths(rendered.translations, "示例替换后的")
   }
   const rules = state.rules ??= {}
   rules[kind] = rule
   cancelPendingPhoneReminders(({ message }) => message.kind === kind && (
-    !rule.enabled || previous.subjectId !== rule.subjectId || !systemRuleCovers(rule, message.organizationId)
+    !rule.enabled || original?.subjectId !== rule.subjectId || !systemRuleCovers(rule, message.organizationId)
   ))
   return rule
 }
 
 function normalizeRuleTemplate(template: SystemMessageTemplate, rule: SystemMessageRule) {
+  if(/[{}]/.test((template.title+"\n"+template.body).replace(/\{[^{}\n]+\}/g,""))) throw new MessageDemoError("请检查模板中的变量占位符。")
   for (const variable of `${template.title}\n${template.body}`.matchAll(/\{([^{}\n]+)\}/g)) {
     if (!rule.variables.includes(variable[1])) throw new MessageDemoError(`当前消息不支持变量 ${variable[0]}。`)
   }
@@ -597,7 +949,7 @@ function normalizeRuleTemplate(template: SystemMessageTemplate, rule: SystemMess
 }
 
 export function isSystemMessageKind(value: unknown): value is SystemMessageKind {
-  return typeof value === "string" && registeredRules.has(value as SystemMessageKind)
+  return typeof value === "string" && (registeredRules.has(value as SystemMessageKind) || (value.startsWith("scene:") && Object.hasOwn(currentState().rules??{}, value)))
 }
 
 function systemRuleCovers(rule: SystemMessageRule, organizationId: string) {
@@ -618,8 +970,8 @@ function subjectSnapshot(message: DemoMessage): DemoMessage {
 }
 
 function messageForInbox(message: DemoMessage): DemoMessage {
-  const snapshot = subjectSnapshot(message)
-  if (!snapshot.system || !isSystemMessageKind(snapshot.kind)) return snapshot
+  const snapshot = localizedSnapshot(subjectSnapshot(message))
+  if (!snapshot.system || snapshot.system.sceneVersion || !isSystemMessageKind(snapshot.kind)) return snapshot
   const metricLabels = new Set(registeredRules.get(snapshot.kind)?.content.metrics.map(({ label }) => label) ?? [])
   const visible = (field: "title" | "body") => {
     const value = snapshot[field]
@@ -636,48 +988,139 @@ function messageForInbox(message: DemoMessage): DemoMessage {
     ...snapshot, title: title.text, body: body.text,
     translations: snapshot.translations && { ...snapshot.translations, zh: { title: title.text, body: body.text } },
     variableRanges: snapshot.variableRanges && { ...snapshot.variableRanges, title: title.ranges, body: body.ranges },
-    system: { ...snapshot.system, metrics: snapshot.system.metrics.filter(({ label }) => metricLabels.has(label)) },
+    system: { ...snapshot.system, metrics: snapshot.system.metrics.filter(({ label }) => metricLabels.has(label)).map(metric => metricSnapshot(metric)) },
   }
 }
 
-export function openSystemMessage(organizationId: string, messageId: string, accountId?: string) {
+export function openSystemMessage(organizationId: string, messageId: string, accountId?: string, platform: MatrixPlatform = "web", forDrivers = false) {
   const state = currentState()
-  const record = demoInbox({ viewer: "dsp", organizationId, accountId }).messages.find((message) => message.id === messageId)
+  const record = demoInbox({ viewer: "dsp", organizationId, accountId }, null, platform).messages.find((message) => message.id === messageId)
+  if (record?.system && (forDrivers ? !record.system.allowDriverDrill : record.system.canNavigate === false)) throw new MessageDemoError("没有对应业务权限。", 403)
   if (!record?.system) throw new MessageDemoError("当前车队没有这条系统消息。", 404)
-  return { record, details: state.publications.find(({ message }) => message.id === record.id)?.businessDetails }
+  const details = state.publications.find(({ message }) => message.id === record.id &&
+    message.organizationId === organizationId)?.businessDetails
+  return { record, details: forDrivers ? details : { problem: details?.problem } }
 }
 
-export function systemMessageDetails(organizationId: string, messageId: string, level: string | null, accountId?: string) {
-  const { record, details } = openSystemMessage(organizationId, messageId, accountId)
-  if (level === "problem" && details?.problem) return { problem: details.problem }
-  if (level === "drivers" && details?.drivers) {
-    if (!record.system?.allowDriverDrill) throw new MessageDemoError("此消息只支持查看车队汇总。", 403)
-    const fleetDriverIds = new Set(drivers.filter((driver) => driver.organizationId === organizationId).map(({ id }) => id))
-    return { drivers: details.drivers.filter(({ id }) => fleetDriverIds.has(id)) }
+function snapshotDriver(driver: NonNullable<SystemMessageDetails["drivers"]>[number], names?: SystemMessageRule["metricNames"]["drivers"]) {
+  return { ...driver, metrics: driver.metrics.map(metric => metricSnapshot(metric, names)) }
+}
+
+// Recover column labels from older demo snapshots without exposing driver rows.
+function driverColumns(row: NonNullable<SystemMessageDetails["drivers"]>[number]) {
+  return Object.fromEntries(snapshotDriver(row).metrics.map(({code,translations:t}) =>
+    [code!, {zh:t!.zh.label, en:t!.en.label, es:t!.es.label}]))
+}
+
+export function systemMessageDetails(organizationId: string, messageId: string, level: string | null, accountId?: string, platform: MatrixPlatform = "web") {
+  const { record, details } = openSystemMessage(organizationId, messageId, accountId, platform, level === "drivers")
+  if (level === "problem" && record.system?.canNavigate !== false && details?.problem) return { problem: details.problem }
+  if (level === "drivers" && details) {
+    const fleetDriverIds = new Set(drivers.filter(driver => driver.organizationId === organizationId).map(driver => driver.id))
+    // Existing published demo messages used display metrics. Never fetch the latest business data.
+    const snapshot = details.driverSnapshot ?? details.drivers?.map(driver => ({
+      driverId: driver.id, driverName: driver.name,
+      metrics: snapshotDriver(driver).metrics.map(({ code, value }) => ({
+        code: code!, value: typeof value === "string" && /^\d+(\.\d+)?%$/.test(value) ? Number(value.slice(0, -1)) : value,
+      })),
+    }))
+    if (!snapshot?.length) throw new MessageDemoError("当前消息没有司机快照。", 404)
+    const columns = Object.keys(record.system?.driverMetricNames ?? {})
+    const ids = new Set<string>()
+    const rows = snapshot.filter(row => fleetDriverIds.has(row.driverId)).map(row => {
+      if (!row.driverName?.trim() || ids.has(row.driverId) || !columns.length || valueGroupError("司机明细", columns, row.metrics))
+        throw new MessageDemoError("司机明细与发布时的指标不匹配。", 422)
+      ids.add(row.driverId)
+      const values = new Map(row.metrics.map(({ code, value }) => [code, value]))
+      return { driverId: row.driverId, driverName: row.driverName, metrics: columns.map(code => ({ code, value: values.get(code)! })) }
+    })
+    return { coverage: rows.length === snapshot.length ? "FULL" : "PARTIAL", drivers: rows, nextCursor: null } satisfies import("./message-scene").DriverDetailResult
   }
   throw new MessageDemoError("当前消息没有对应明细。", 404)
 }
 
-export function publishSystemDemo(kind: SystemDemoKind, organizationId: string, simulateRest: boolean, occurrence?: string) {
+// Only server-side destinations are used. Preserve demo shortcuts to the original message.
+function businessPath(target: string, org: string, businessId: string | undefined, web: Scene["web"]) {
+  if (!target) return ""
+  const [path, query] = target.split("?")
+  const params = new URLSearchParams(query)
+  params.set("org", org)
+  if (businessId) {
+    params.set("businessId", businessId)
+    if (web === "claims") params.set("appealId", businessId)
+  }
+  return path + "?" + params
+}
+
+export function publishSystemDemo(kind: SystemMessageKind, organizationId: string, simulateRest: boolean, occurrence?: string, request?: unknown) {
   const state = currentState()
   const fleet = requireFleet(organizationId)
-  const event = systemDemoEvent(kind, fleet.id, drivers.filter((driver) => driver.organizationId === fleet.id), occurrence)
-  if (!event) throw new MessageDemoError("当前车队没有该场景的演示业务数据。", 404)
   const rule = messageRule(kind)
+  const scene=sceneOf(rule)
+  const people=drivers.filter(driver=>driver.organizationId===fleet.id)
+  const eventKey = kind.startsWith("scene:") ? scene.sceneCode : kind
+  const idForEvent = `system-${eventKey}-${fleet.id}-${occurrence ?? "sample"}`
+  const event=preset(kind)?inboxPreviewEvent({...registeredRules.get(kind)!,allowDriverDrill:rule.allowDriverDrill},fleet.id,people,idForEvent,0):undefined
+  const legacy=request === undefined ? systemDemoKinds.find(k=>k===kind) : undefined
+  const legacyEvent=legacy && systemDemoEvent(legacy,fleet.id,people,occurrence)
+  if(legacy && !legacyEvent) throw new MessageDemoError("当前车队没有该场景的演示业务数据。",404)
+  const payload=request===undefined?sceneExample(scene,kind):request
+  const error=eventError(scene,payload)
+  if(error)throw new MessageDemoError(error)
+  const example=payload as SceneEvent
+  if (request !== undefined && example.organizationId !== organizationId)
+    throw new MessageDemoError("请使用所选车队的组织编号。")
+  const submitted = request !== undefined || !preset(kind)
+  let driverSnapshot: DriverRow[] | undefined
+  if (submitted && example.drivers?.length) {
+    const allowed = new Set(people.map(driver => driver.id))
+    if (example.drivers.some(row => !allowed.has(row.driverId)))
+      throw new MessageDemoError("司机不属于当前车队。", 422)
+    driverSnapshot = structuredClone(example.drivers)
+  }
+  // Only the two alert totals control delivery. Zero-valued breakdowns are valid.
+  const totalCode = kind === "pod-alert" ? "podInvalid" : kind === "delivery-exception" ? "exceptionCount" : null
+  if (totalCode) {
+    const total = example.variables.find(item => item.code === totalCode)?.value
+    if (total === 0 || (typeof total === "string" && /^0+(?:[.]0+)?$/.test(total.trim()))) {
+      return { id: "", duplicate: false, status: "skipped", reason: "ZERO_RESULT" } satisfies MessagePublishResult
+    }
+  }
+  const data = configuredContent(rule, fleet.id, people, submitted ? example : undefined)
+  const copy=systemMessageCopy(rule,{variables:data.sampleVariables})
+  validateMessageLengths(copy.translations, "变量替换后的", 422)
+  const businessId = legacyEvent?.businessId ?? example.businessId
+  // Only record-level links need a business reference.
+  const { web: webTarget, app: appTarget } = publishedTargets(scene, businessId)
+  const allowDriverDrill = rule.allowDriverDrill && !!(submitted ? driverSnapshot : data.previewDrivers)?.length
+  const defaultPath = !submitted && event && webTarget === sceneOf(registeredRules.get(kind)!).web
+    ? legacyEvent?.webPath ?? event.system.webPath
+    : webTargets[webTarget][1]
+  const webPath = businessPath(defaultPath, fleet.id, businessId, webTarget)
+  // Keep submitted rows private to the publication, outside the shared inbox payload.
+  const details = {
+    problem: !submitted && businessId ? event?.details?.problem : undefined,
+    drivers: !submitted && allowDriverDrill ? data.previewDrivers : undefined,
+    driverSnapshot,
+  }
+  const messageId=legacyEvent?.id??idForEvent
   if (!systemSendAllowed(rule, fleet.id)) return { id: "", duplicate: false, status: "skipped" } satisfies MessagePublishResult
   const recipients = dspRecipients(rule.roleIds, [fleet.id])
   if (!recipients.length) return { id: "", duplicate: false, status: "skipped" } satisfies MessagePublishResult
   const { id, names, avatar } = requireSubject(rule.subjectId)
   const result = publish({
-    id: event.id, kind, organizationId: fleet.id,
-    ...systemMessageCopy(rule, event),
+    id: messageId, kind, organizationId: fleet.id, ...copy,
     system: {
-      subject: { id, names, avatar: avatar ?? defaultSubjectAvatar(id) }, metrics: event.metrics, webPath: event.webPath, appAction: event.appAction,
-      allowDriverDrill: rule.allowDriverDrill, snapshot: event.snapshot,
+      ...(businessId && { businessId }), sceneCode: scene.sceneCode,
+      definitionVersion:rule.definitionVersion??1,sceneVersion:scene.version,appTarget,webTarget,detailSource:scene.detail,
+      subject: { id, names, avatar: avatar ?? defaultSubjectAvatar(id) }, metrics:data.metrics, webPath,
+      appAction:terminalAction({ web: webTarget, app: appTarget }, "app").type === "WEB_GUIDE" ? "web-guide" : submitted ? (allowDriverDrill ? "driver-drill" : "summary") : event?.system.appAction??"summary",
+      webGuideKind:scene.app==="withdrawal-web"?"withdrawal":undefined,
+      allowDriverDrill, snapshot:submitted ? undefined : event?.system.snapshot,
     },
-  }, recipients.map(({ accountId }) => accountId), { avoidRest: rule.delayDuringRest, simulateRest }, event.details)
+  }, recipients.map(({ accountId }) => accountId), { avoidRest: rule.delayDuringRest, simulateRest }, details)
   if (!result.duplicate) {
-    const publication = state.publications.find(({ message }) => message.id === event.id)
+    const publication = state.publications.find(({ message }) => message.id === messageId)
     if (publication) publication.demoContentVersion = SCENARIO_SAMPLE_VERSION
   }
   return result
@@ -699,8 +1142,10 @@ function seedScenarioSamples(organizationId: string, variants: readonly number[]
   }
   let created = 0
   let index = 0
-  for (const rule of demoMessageSettings()) {
+  for (const rule of registeredRules.values()) {
     // Historical demo samples cover every registered scene; live events still honor the rule state.
+    const seed = preset(rule.kind)
+    if (!seed) continue
     const { id, names, avatar } = requireSubject(rule.subjectId)
     const subject = { id, names, avatar: avatar ?? defaultSubjectAvatar(id) }
     // One older snapshot checks that an expired unread message never reaches the inbox.
@@ -711,7 +1156,13 @@ function seedScenarioSamples(organizationId: string, variants: readonly number[]
       const sent = variant === 2 ? cutoff - day : variant === 0 ? sampleTimes[rule.kind] : undefined
       const createdAt = new Date(sent ?? ordinaryTime).toISOString()
       const event = inboxPreviewEvent(rule, fleet.id, fleetDrivers, messageId, variant)
-      const system: SystemMessageContent = { ...event.system, subject, allowDriverDrill: rule.allowDriverDrill }
+      const businessId = event.system.businessId ?? seed.request.businessId
+      const system: SystemMessageContent = {
+        ...event.system, subject, allowDriverDrill: rule.allowDriverDrill,
+        sceneCode: seed.request.sceneCode, businessId,
+        webTarget: seed.web as Scene["web"], appTarget: seed.app as Scene["app"],
+        webPath: businessPath(event.system.webPath, fleet.id, businessId, seed.web as Scene["web"]),
+      }
       const sample = {
         id: messageId, kind: rule.kind, organizationId: fleet.id, createdAt,
         ...systemMessageCopy(rule, event),
@@ -723,6 +1174,13 @@ function seedScenarioSamples(organizationId: string, variants: readonly number[]
           existing.message = { ...sample, createdAt: sent === undefined ? existing.message.createdAt : createdAt }
           existing.businessDetails = event.details
           existing.sampleVersion = SCENARIO_SAMPLE_VERSION
+        } else if (existing.message.system && !existing.message.system.businessId) {
+          // Fill missing routing data on demo fixtures only. Keep the original copy and read state.
+          const previous = existing.message.system
+          previous.businessId = businessId
+          previous.sceneCode = system.sceneCode
+          previous.webPath = businessPath(previous.webPath, fleet.id, businessId, seed.web as Scene["web"])
+          previous.snapshot ??= system.snapshot
         }
         continue
       }
@@ -740,17 +1198,55 @@ export function seedMessageInbox(organizationId: string) {
   return seedScenarioSamples(organizationId, [0, 1])
 }
 
-export function demoInbox(scope: DemoInboxScope) {
+export function demoInbox(scope: DemoInboxScope, deviceId?: string | null, platform: MatrixPlatform = "web") {
+  if (deviceId && !/^[a-f0-9-]{36}$/.test(deviceId)) throw new MessageDemoError("模拟设备信息无效。")
   const state = currentState()
   deliverDuePhoneReminders()
   const { organizationId, accountId } = scopeIdentity(scope)
+  if (scope.viewer === "dsp" && !fleetAccess(platform, organizationId, accountId).messages) {
+    throw new MessageDemoError("没有当前平台的消息中心权限。", 403)
+  }
   const visible = messageWindow()
   const messages = state.publications.flatMap((publication) => {
     const { message, cancelled } = publication
     const recipient = recipientInScope(publication, organizationId, accountId)
-    return !cancelled && recipient && visible(message.createdAt)
-      ? [{ ...messageForInbox(message), organizationId, readAt: recipient.readAt, phoneRemindedAt: recipient.phoneRemindedAt }]
-      : []
+    if (cancelled || !recipient || !visible(message.createdAt)) return []
+    const content = messageForInbox(message)
+    if (content.system) {
+      const system = content.system
+      // Older demo fixtures predate stored per-terminal destinations.
+      const fallback = system.sceneVersion ? undefined : preset(message.kind as SystemMessageRule["kind"])
+      const targets = publishedTargets({
+        web: system.webTarget ?? (fallback?.web as Scene["web"] | undefined) ?? "none",
+        app: system.appTarget ?? (fallback?.app as Scene["app"] | undefined) ?? "none",
+      }, system.businessId)
+      const webAction = terminalAction(targets, "web")
+      const action = platform === "web" ? webAction : terminalAction(targets, "app")
+      const canNavigate = !!action.type && canOpenBusiness(action.permission, action.platform, organizationId, accountId)
+      const detail = system.detailSource ?? message.kind
+      const allowDriverDrill = system.allowDriverDrill && detail !== "none" && canOpenBusiness(detail, platform, organizationId, accountId)
+      content.system = {
+        ...system, canNavigate, allowDriverDrill, webTarget: targets.web, appTarget: targets.app,
+        webPath: webAction.type === "OPEN_BUSINESS" && canOpenBusiness(webAction.permission, "web", organizationId, accountId)
+          ? system.webPath : "",
+      }
+    }
+    if (content.system) {
+      // Old demo records only saved labels alongside the original driver results.
+      const first = publication.businessDetails?.drivers?.[0]
+      const snapshot = publication.businessDetails?.driverSnapshot
+      const allowDriverDrill = content.system.allowDriverDrill && (snapshot
+        ? snapshot.some(row => drivers.some(d => d.organizationId === organizationId && d.id === row.driverId))
+        : !!first)
+      const names = content.system.driverMetricNames ?? (first && driverColumns(first))
+      content.system = {...content.system, allowDriverDrill, driverMetricNames:allowDriverDrill ? names : undefined}
+    }
+    const language = deviceId ? recipient.deviceLanguages?.[deviceId] : undefined
+    return [{
+      ...content, organizationId, readAt: recipient.readAt,
+      phoneRemindedAt: !deviceId || language ? recipient.phoneRemindedAt : undefined,
+      phoneReminderLanguage: language,
+    }]
   }).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const subjects = scope.viewer === "dsp" ? messageSubjects().filter((subject) => subject.enabled && (
     demoMessageSettings().some((rule) => rule.subjectId === subject.id) ||
@@ -773,7 +1269,13 @@ export function openAssessment(organizationId: string, messageId: string, includ
   return { summary: { ...assessment.summary, allowDriverDrill }, rows: includeDrivers ? assessment.rows : [] }
 }
 
-export function markMessageRead(scope: DemoInboxScope, messageId: string, revision?: number) {
+function recordFirstRead(recipient: PublicationRecipient, at: string, platform: MatrixPlatform) {
+  if (recipient.readAt !== null) return
+  recipient.readAt = at
+  recipient.firstReadPlatform = platform
+}
+
+export function markMessageRead(scope: DemoInboxScope, messageId: string, revision?: number, platform: MatrixPlatform = "web") {
   const state = currentState()
   deliverDuePhoneReminders()
   const { organizationId, accountId } = scopeIdentity(scope)
@@ -782,11 +1284,11 @@ export function markMessageRead(scope: DemoInboxScope, messageId: string, revisi
   const recipient = publication && recipientInScope(publication, organizationId, accountId)
   if (!recipient) throw new MessageDemoError("当前账号没有这条消息。", 404)
   if (revision !== undefined && publication?.message.revision !== revision) return { readAt: recipient.readAt }
-  recipient.readAt ??= new Date().toISOString()
+  recordFirstRead(recipient, new Date().toISOString(), platform)
   return { readAt: recipient.readAt }
 }
 
-export function markInboxRead(scope: DemoInboxScope) {
+export function markInboxRead(scope: DemoInboxScope, platform: MatrixPlatform = "web") {
   const state = currentState()
   deliverDuePhoneReminders()
   const { organizationId, accountId } = scopeIdentity(scope)
@@ -797,7 +1299,7 @@ export function markInboxRead(scope: DemoInboxScope) {
     if (publication.cancelled || !visible(publication.message.createdAt)) continue
     const recipient = recipientInScope(publication, organizationId, accountId)
     if (recipient?.readAt === null) {
-      recipient.readAt = readAt
+      recordFirstRead(recipient, readAt, platform)
       updated++
     }
   }
@@ -810,7 +1312,7 @@ function announcementAudience(input: AnnouncementAudience) {
     : [...new Set(input.organizationIds ?? (input.organizationId ? [input.organizationId] : []))].map((id) => requireFleet(id).id)
   if (targetScope === "selected" && !organizationIds.length) throw new MessageDemoError("请至少选择一个目标 DSP。")
   const roleIds = [...new Set(input.roleIds ?? ["role-manager"])]
-  const roles = roleCatalog.filter(({ id }) => roleIds.includes(id))
+  const roles = roleCatalog.filter(({ id }) => roleIds.includes(id) && roleSnapshot().policies[id])
   if (!roles.length || roles.length !== roleIds.length) throw new MessageDemoError("请选择系统权限中已配置的目标角色。")
   return { targetScope, organizationIds, roles }
 }
@@ -822,7 +1324,9 @@ function dspRecipients(roles: string[], organizationIds?: string[]): Publication
   const recipients = new Map<string, Set<string>>()
   for (const staff of manualStaff) {
     if (staff.employmentStatus !== "active" || !eligibleOrganizations.has(staff.organizationId) ||
-        !staff.roleIds.some((id) => roleIds.has(id))) continue
+        !staff.roleIds.some((id) => roleIds.has(id)) ||
+        (!fleetAccess("web", staff.organizationId, staff.userId).messages &&
+          !fleetAccess("app", staff.organizationId, staff.userId).messages)) continue
     const memberships = recipients.get(staff.userId) ?? new Set<string>()
     memberships.add(staff.organizationId)
     recipients.set(staff.userId, memberships)
@@ -830,7 +1334,21 @@ function dspRecipients(roles: string[], organizationIds?: string[]): Publication
   return Array.from(recipients, ([accountId, memberships]) => ({ accountId, readAt: null, organizationIds: [...memberships] }))
 }
 
+// Keep the matched memberships together. A later transfer must not change an old delivery.
+function receiptSnapshot(accountId: string, organizationIds: string[], roles: ManualRelease["roles"]) {
+  const ids = [...new Set(organizationIds)].sort()
+  const memberships = manualStaff.filter(row => row.userId === accountId &&
+    row.employmentStatus === "active" && ids.includes(row.organizationId))
+  const matched = new Set(memberships.flatMap(row => row.roleIds))
+  return {
+    name: memberships[0]?.name ?? "未知",
+    fleets: ids.map(id => ({ id, name: fleets.find(fleet => fleet.id === id)?.name ?? "未知" })),
+    roles: roles.filter(role => matched.has(role.id)).map(role => role.name),
+  }
+}
+
 function requireAnnouncementTranslations(content: AnnouncementContent) {
+  validateMessageLengths(announcementVersions(content))
   const incomplete = firstIncompleteAnnouncementLanguage(content)
   if (incomplete) throw new MessageDemoError(`请补齐${announcementLanguageLabels[incomplete]}消息的标题和正文。`)
 }
@@ -846,7 +1364,7 @@ function createAnnouncementPublication(
   const content = { title, body, image, richText, translations, format: announcementFormat(input) }
   // Legacy calls without roles addressed the demo manager.
   const recipients = targetScope === "selected" && input.roleIds === undefined
-    ? [{ accountId: managerId, readAt: null, organizationIds }]
+    ? dspRecipients(["role-manager"], organizationIds).filter(row => row.accountId === managerId)
     : dspRecipients(roles.map(({ id }) => id), targetScope === "selected" ? organizationIds : undefined)
 
   return {
@@ -859,7 +1377,9 @@ function createAnnouncementPublication(
       targetScope, organizationIds, roles, delayDuringRest: input.delayDuringRest === true, revision: 1,
       history: [{ action: "published", actor: mockSession.user.name, at, revision: 1, content }],
     },
-    recipients,
+    recipients: recipients.map(recipient => ({
+      ...recipient, receipt: receiptSnapshot(recipient.accountId, recipient.organizationIds ?? [], roles),
+    })),
   }
 }
 
@@ -902,6 +1422,7 @@ function applyAnnouncementUpdate(publication: Publication, content: Announcement
   publication.message.updatedAt = at
   for (const recipient of publication.recipients) {
     delete recipient.phoneRemindedAt
+    delete recipient.deviceLanguages
   }
 }
 
@@ -965,6 +1486,29 @@ function announcementForManagement(publication: Publication): AnnouncedMessage {
   }
 }
 
+export function announcementReceipts(id: string) {
+  if (!managementAccess().exportRecipients) throw new MessageDemoError("没有导出收件明细的权限。", 403)
+  const publication = requireAnnouncement(id)
+  const { message, recipients } = publication
+  const now = new Date()
+  if (!messageWindow(now.getTime())(message.createdAt)) throw new MessageDemoError("消息已超出可查看范围。", 404)
+  if (!recipients.length) throw new MessageDemoError("没有可导出的收件记录。", 404)
+  const release = manualRelease(publication)
+  return {
+    id, title: message.title, subject: message.subject?.names.zh ?? "—", createdAt: message.createdAt,
+    status: release.withdrawn ? "已撤回" : "已发布", countedAt: now.toISOString(),
+    rows: recipients.map(({ accountId, organizationIds, receipt, readAt, firstReadPlatform }) => ({
+      // Legacy receipts only recorded IDs. Today's directory cannot reconstruct historical names or roles.
+      ...(receipt ?? {
+        name: "未知",
+        fleets: [...new Set(organizationIds ?? [message.organizationId])].sort().map(id => ({ id, name: "未知" })),
+        roles: ["未知"],
+      }),
+      accountId, readAt, firstReadPlatform,
+    })),
+  }
+}
+
 export function demoManualMessages(): ManualMessageRow[] {
   const state = currentState()
   deliverDuePhoneReminders()
@@ -990,6 +1534,7 @@ export function demoManualMessages(): ManualMessageRow[] {
 }
 
 export function saveAnnouncementDraft(input: AnnouncementContent & AnnouncementAudience, id?: string) {
+  validateMessageLengths(announcementVersions(input))
   announcementAudience(input)
   requireSubject(input.subjectId ?? DEFAULT_MANUAL_SUBJECT_ID)
   const drafts = announcementDrafts()
@@ -1157,18 +1702,21 @@ function seedManualAnnouncementSamples() {
     }
     if (sample.read) {
       const reader = publication.recipients.find(({ accountId }) => accountId === managerId)
-      if (reader) reader.readAt = timestamp(sample.hoursAgo - 0.5)
+      if (reader) recordFirstRead(reader, timestamp(sample.hoursAgo - 0.5), "app")
     }
     state.publications.push(publication)
   }
+}
+
+export function resetFeedbackDemo() {
+  currentState().feedback = feedbackSamples()
+  currentState().feedbackExports = []
 }
 
 export function resetMessageDemo() {
   const state = currentState()
   state.mutedSubjects = undefined
   state.publications = []
-  state.feedback = feedbackSamples()
-  state.feedbackExports = []
   state.subjects = undefined
   state.rules = {}
   state.announcements = []
@@ -1219,7 +1767,8 @@ seedManualAnnouncementSamples()
 for (const { message } of state.publications) {
   if ((message.variableRanges?.body && (!message.translations?.es || message.variableRanges.bodyEs)) || !message.system || !isSystemMessageKind(message.kind)) continue
   const rule = messageRule(message.kind)
-  const initial = registeredRules.get(message.kind)!
+  const initial = registeredRules.get(message.kind)
+  if(!initial) continue
   const fleetDrivers = drivers.filter(({ organizationId }) => organizationId === message.organizationId)
   const prefix = `app-inbox-preview-${message.organizationId}-${message.kind}-`
   const event = message.id.startsWith(prefix)

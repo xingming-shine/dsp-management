@@ -24,15 +24,20 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { invalidDspIds, loadDemoDmsOrgTree, scopeDmsOrgTree, type DmsOrgSnapshot } from "@/features/system-management/dms-org-tree-demo"
 import { DmsOrgTreePicker } from "@/features/system-management/dms-org-tree-picker"
 import { formatDateTime } from "@/lib/date-time"
-import { fleetName, inboxLink, runDemoAction } from "./demo-client"
-import { announcementLocales, REST_DO_NOT_DISTURB_DESCRIPTION, SYSTEM_MESSAGE_BODY_MAX_LENGTH, SYSTEM_MESSAGE_TITLE_MAX_LENGTH, systemDemoKinds, type AnnouncementLocale, type DemoCatalog, type DemoPublication, type ManagedMessageSubject, type MessagePublishResult, type SystemMessageRule, type SystemMessageTemplate } from "./demo-types"
+import { fleetName, inboxLink } from "./demo-client"
+import { announcementLanguageLabels } from "./announcement-content"
+import { METRIC_NAME_MAX_LENGTH, announcementLocales, REST_DO_NOT_DISTURB_DESCRIPTION, MESSAGE_BODY_MAX_LENGTH, MESSAGE_TITLE_MAX_LENGTH, systemDemoKinds, type AnnouncementLocale, type DemoCatalog, type DemoPublication, type ManagedMessageSubject, type MessagePublishResult, type SystemMessageRule, type SystemMessageTemplate } from "./demo-types"
 import { availableMessageRoles, MessageLanguageTabs, MessageRoleFields } from "./message-configuration-fields"
 import { MessageManagementTable } from "./management-table"
 import { DemoViewError } from "./message-inbox"
 import { MessageSubjectAvatar } from "./message-subject-avatar"
 import { MessageSubjectSelect } from "./message-subject-select"
 import { AppPreview, MessageAppPreview } from "./message-app-preview"
-import { useDemoView } from "./use-demo-view"
+import { SceneGuide } from "./scene-editor"
+import { terminalAction, sceneVersions, sceneOf, sceneStatus, sceneExample, preset } from "./message-scene"
+
+import { Spinner } from "@/components/ui/spinner"
+import { useApplicationAction, useApplicationView, useApplicationCode } from "./application-context"
 
 function ruleTargetDsps(catalog: DemoCatalog, rule: SystemMessageRule) {
   if (rule.targetScope === "all") return "全网"
@@ -41,33 +46,50 @@ function ruleTargetDsps(catalog: DemoCatalog, rule: SystemMessageRule) {
 
 const rulePaneLayout = "grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_452px] lg:overflow-hidden"
 
-function RulePreview({ rule, subject, language }: { rule: SystemMessageRule; subject?: ManagedMessageSubject; language: AnnouncementLocale }) {
-  const { appEntry, webEntry } = rule.content
+type PreviewNavigation = { driversOpen: boolean; onDriversOpen: (open: boolean) => void }
+
+function RulePreview({ rule, subject, language, ...navigation }: PreviewNavigation & {
+  rule: SystemMessageRule; subject?: ManagedMessageSubject; language: AnnouncementLocale
+}) {
+  const scene = sceneOf(rule)
   return <div className="min-w-0 border-t px-[30px] py-[30px] lg:overflow-y-auto lg:border-t-0 lg:border-l">
     <AppPreview>
-      <MessageAppPreview language={language} rule={rule}
+      <MessageAppPreview language={language} rule={rule} {...navigation}
         subject={subject && { ...subject, avatar: subject.avatar ?? subject.defaultAvatar }} />
     </AppPreview>
     <section aria-label="跳转说明" className="mx-auto mt-5 flex w-full max-w-[390px] flex-col gap-4">
       <Separator />
       <h3 className="text-sm font-medium">跳转说明</h3>
-      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">
-        <dt className="text-muted-foreground">App 端</dt>
-        <dd className="wrap-anywhere">{appEntry || "无跳转"}</dd>
-        <dt className="text-muted-foreground">Web 端</dt>
-        <dd className="wrap-anywhere">{webEntry || "无跳转"}</dd>
-      </dl>
+      <div className="grid grid-cols-[max-content_max-content_minmax(0,1fr)] items-start gap-x-4 gap-y-3 text-sm" role="table" aria-label="各端处理方式">
+        <div className="contents text-muted-foreground" role="row">
+          <span role="columnheader">终端</span>
+          <span role="columnheader">处理方式</span>
+          <span role="columnheader">跳转目标或提示内容</span>
+        </div>
+        {(["app", "web"] as const).map(platform => {
+          const action = terminalAction(scene, platform)
+          return <div role="row" key={platform} className="contents">
+            <span role="cell">{platform === "web" ? "Web 端" : "App 端"}</span>
+            <span role="cell">{action.mode}</span>
+            <span role="cell" className="min-w-0 wrap-anywhere">{action.description}</span>
+          </div>
+        })}
+      </div>
     </section>
   </div>
 }
 
 function RuleDetails({ rule, catalog, subject }: { rule: SystemMessageRule; catalog: DemoCatalog; subject?: ManagedMessageSubject }) {
   const [language, setLanguage] = useState<AnnouncementLocale>("zh")
+  const [driversOpen, setDriversOpen] = useState(false)
   const template = rule.translations[language]
   const fields = [
+    ["场景名称",rule.name],
+    ["场景编码",sceneOf(rule).sceneCode],
+    ["来源系统",sceneOf(rule).sourceSystem],
     ["目标 DSP", ruleTargetDsps(catalog, rule)],
     ["目标角色", rule.recipients],
-    ["规则状态", rule.enabled ? "已启用" : "已禁用"],
+    ["规则状态", sceneStatus(rule)],
     ["休息免打扰", rule.delayDuringRest ? "开启" : "关闭"],
     ["是否展开到司机", rule.allowDriverDrill ? "是" : "否"],
   ]
@@ -114,16 +136,80 @@ function RuleDetails({ rule, catalog, subject }: { rule: SystemMessageRule; cata
             </dl>
           </TabsContent>
         </Tabs>
+        <MetricConfiguration names={rule.metricNames} language={language} />
       </div>
-      <RulePreview rule={rule} subject={subject} language={language} />
+      <RulePreview rule={rule} subject={subject} language={language} driversOpen={driversOpen} onDriversOpen={setDriversOpen} />
     </div>
   )
 }
 
-function RuleEditor({ rule, catalog, subjects, onSaved }: { rule: SystemMessageRule; catalog: DemoCatalog; subjects: ManagedMessageSubject[]; onSaved: () => void }) {
+const metricGroups = { summary: "指标卡片配置", drivers: "司机明细指标" } as const
+type MetricGroup = keyof typeof metricGroups
+
+function MetricCode({ code }: { code: string }) {
+  return <span className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+    <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-brand" />
+    <span className="wrap-anywhere"><span className="sr-only">指标编码 </span>{code}</span>
+  </span>
+}
+
+function MetricConfiguration({ names, language, onChange, onFocus, disabled }: {
+  names: SystemMessageRule["metricNames"]
+  language: AnnouncementLocale
+  onChange?: (names: SystemMessageRule["metricNames"]) => void
+  onFocus?: (group: MetricGroup, locale: AnnouncementLocale) => void
+  disabled?: boolean
+}) {
+  return (Object.keys(metricGroups) as MetricGroup[]).map(group => {
+    const metrics = Object.entries(names[group])
+    if (!metrics.length) return null
+    return <section key={group} aria-label={metricGroups[group]} className="@container flex min-w-0 flex-col gap-3 border-t pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-medium">{metricGroups[group]}</h3>
+        <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">共 {metrics.length} 个指标</span>
+      </div>
+      {onChange ? metrics.map(([code, labels]) =>
+        <FieldSet key={code} disabled={disabled} className="ms-3 min-w-0 gap-2 @md:ms-4">
+          <FieldLegend variant="label" className="mb-1">
+            <MetricCode code={code} />
+          </FieldLegend>
+          <div className="grid gap-3 @md:grid-cols-3">
+            {announcementLocales.map(locale => {
+              const id = `metric-${group}-${code}-${locale}`
+              const invalid = !labels[locale].trim()
+              return <Field key={locale} data-invalid={invalid} className="min-w-0 gap-1">
+                <FieldLabel htmlFor={id}>
+                  <span className="sr-only">{metricGroups[group]} {code} </span>{announcementLanguageLabels[locale]}
+                </FieldLabel>
+                <Input id={id} lang={locale} maxLength={METRIC_NAME_MAX_LENGTH} value={labels[locale]}
+                  className="not-focus:truncate" title={labels[locale]} aria-invalid={invalid}
+                  aria-describedby={invalid ? id + "-error" : undefined} required pattern=".*\S.*"
+                  onFocus={() => onFocus?.(group, locale)}
+                  onChange={event => onChange({
+                    ...names, [group]: { ...names[group], [code]: { ...labels, [locale]: event.target.value } },
+                  })} />
+                {invalid && <FieldError id={id + "-error"}>请填写指标名称</FieldError>}
+              </Field>
+            })}
+          </div>
+        </FieldSet>
+      ) : <dl className="ms-3 grid grid-cols-2 gap-3 @md:ms-4">
+        {metrics.map(([code, labels]) => <div key={code} className="flex flex-col gap-1 wrap-anywhere">
+          <dt><MetricCode code={code} /></dt>
+          <dd lang={language}>{labels[language]}</dd>
+        </div>)}
+      </dl>}
+    </section>
+  })
+}
+
+function RuleEditor({ rule, catalog, subjects, onSaved, onBusy }: { onBusy:(value:boolean)=>void; rule: SystemMessageRule; catalog: DemoCatalog; subjects: ManagedMessageSubject[]; onSaved: () => void }) {
+  const runDemoAction = useApplicationAction()
   const [draft, setDraft] = useState(rule)
-  const [roles] = useState(availableMessageRoles)
+  const tokens = rule.variables
+  const roles = availableMessageRoles(catalog)
   const [language, setLanguage] = useState<AnnouncementLocale>("zh")
+  const [driversOpen, setDriversOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [treeOpen, setTreeOpen] = useState(false)
@@ -138,7 +224,8 @@ function RuleEditor({ rule, catalog, subjects, onSaved }: { rule: SystemMessageR
   const template = draft.translations[language]
   const incomplete = announcementLocales.filter((locale) => {
     const { title, body } = draft.translations[locale]
-    return !title.trim() || !body.trim()
+    return !title.trim() || !body.trim() || Object.values(draft.metricNames).some(group =>
+      Object.values(group).some(labels => !labels[locale].trim()))
   })
   const selectedRoles = draft.roleIds.filter((id) => roles.some((role) => role.id === id))
   const invalidOrganizations = invalidDspIds(draft.organizationIds, orgTree.snapshot)
@@ -182,29 +269,35 @@ function RuleEditor({ rule, catalog, subjects, onSaved }: { rule: SystemMessageR
     }
     setError("")
     changeTemplate(field, value)
+    input.focus()
     requestAnimationFrame(() => {
-      input.focus()
+      if (document.activeElement !== input) return
       input.setSelectionRange(start + token.length, start + token.length)
     })
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!subject || !ready || !selectedRoles.length || saving) return
+    if (saving) return
+    if (!subject || !ready || !selectedRoles.length) {
+      setError("请选择消息主体、有效发送范围和至少一个目标角色。")
+      return
+    }
     if (incomplete.length) {
       setLanguage(incomplete[0])
-      setError("请补齐中文、英文和西班牙文的标题和正文。")
+      setError("请补齐中文、英文和西班牙文的标题、正文及指标名称。")
       return
     }
     setSaving(true)
+    onBusy(true)
     setError("")
     try {
       await runDemoAction({
-        action: "save-system-rule", kind: rule.kind, subjectId: draft.subjectId,
+        action:"save-system-rule", kind:rule.kind, scene:sceneVersions(sceneOf(rule),rule.definitionVersion), subjectId: draft.subjectId,
         description: draft.description, targetScope: draft.targetScope,
         organizationIds: draft.targetScope === "all" ? [] : draft.organizationIds,
         roleIds: selectedRoles, enabled: draft.enabled, delayDuringRest: draft.delayDuringRest,
-        allowDriverDrill: draft.allowDriverDrill, translations: draft.translations,
+        allowDriverDrill: draft.allowDriverDrill, translations: draft.translations, metricNames: draft.metricNames,
       })
       toast.success("系统消息配置已保存")
       onSaved()
@@ -212,13 +305,15 @@ function RuleEditor({ rule, catalog, subjects, onSaved }: { rule: SystemMessageR
       setError(reason instanceof Error ? reason.message : "暂时无法保存配置。")
     } finally {
       setSaving(false)
+      onBusy(false)
     }
   }
 
   return (
     <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
       <div className={rulePaneLayout}>
-        <FieldGroup className="min-w-0 px-[30px] py-[30px] lg:overflow-y-auto">
+        <div className="min-w-0 px-[30px] py-[30px] lg:overflow-y-auto">
+          <FieldGroup className="min-w-0">
           <Field className="sm:max-w-72">
             <FieldLabel htmlFor="rule-subject">消息主体</FieldLabel>
             <MessageSubjectSelect id="rule-subject" subjects={subjects} value={draft.subjectId} disableInactive onValueChange={(subjectId) => change({ subjectId })} />
@@ -277,11 +372,11 @@ function RuleEditor({ rule, catalog, subjects, onSaved }: { rule: SystemMessageR
             {orgTree.snapshot && invalidOrganizations.length > 0 && <FieldError>请展开组织树并移除无效的 DSP。</FieldError>}
           </Field>}
           <MessageRoleFields options={roles} values={draft.roleIds} onChange={(roleIds) => change({ roleIds })} />
-          <Field orientation="horizontal" className="w-fit">
+          {draft.supportsDriverDrill && <Field orientation="horizontal" className="w-fit">
             <FieldLabel htmlFor="rule-drill">支持展开到司机维度</FieldLabel>
-            <Switch id="rule-drill" checked={draft.allowDriverDrill} disabled={!rule.supportsDriverDrill}
-              onCheckedChange={(allowDriverDrill) => change({ allowDriverDrill })} />
-          </Field>
+            <Switch id="rule-drill" checked={draft.allowDriverDrill}
+              onCheckedChange={(allowDriverDrill) => { setDriversOpen(false); change({ allowDriverDrill }) }} />
+          </Field>}
           <Field>
             <FieldLabel htmlFor="rule-description">推送场景描述</FieldLabel>
             <Textarea id="rule-description" rows={2} value={draft.description}
@@ -292,37 +387,54 @@ function RuleEditor({ rule, catalog, subjects, onSaved }: { rule: SystemMessageR
             <TabsContent value={language} className="flex flex-col gap-4 pt-2">
               <Field>
                 <FieldLabel htmlFor="rule-title">消息标题</FieldLabel>
-                <Input id="rule-title" ref={titleInput} lang={language} value={template.title} maxLength={SYSTEM_MESSAGE_TITLE_MAX_LENGTH}
-                  onFocus={() => { variableField.current = "title" }} onChange={(event) => changeTemplate("title", event.target.value)} />
+                <Input id="rule-title" ref={titleInput} lang={language} value={template.title} maxLength={MESSAGE_TITLE_MAX_LENGTH}
+                  onFocus={() => { setDriversOpen(false); variableField.current = "title" }} onChange={(event) => changeTemplate("title", event.target.value)} />
               </Field>
               <Field>
                 <FieldLabel htmlFor="rule-body">消息内容</FieldLabel>
-                <Textarea id="rule-body" ref={bodyInput} lang={language} rows={5} value={template.body} maxLength={SYSTEM_MESSAGE_BODY_MAX_LENGTH}
-                  onFocus={() => { variableField.current = "body" }} onChange={(event) => changeTemplate("body", event.target.value)} />
+                <Textarea id="rule-body" ref={bodyInput} lang={language} rows={5} value={template.body} maxLength={MESSAGE_BODY_MAX_LENGTH}
+                  onFocus={() => { setDriversOpen(false); variableField.current = "body" }} onChange={(event) => changeTemplate("body", event.target.value)} />
               </Field>
-              {rule.variables.length > 0 && <FieldSet>
+              {tokens.length > 0 && <FieldSet>
                 <FieldLegend variant="label">插入变量</FieldLegend>
                 <div className="flex flex-wrap gap-2">
-                  {rule.variables.map((variable) => <Button key={variable} type="button" variant="outline" size="xs"
+                  {tokens.map((variable) => <Button key={variable} type="button" variant="outline" size="xs"
                     onClick={() => insertVariable(variable)}>{`{${variable}}`}</Button>)}
                 </div>
               </FieldSet>}
             </TabsContent>
           </Tabs>
-          {error && <FieldError role="alert">{error}</FieldError>}
-        </FieldGroup>
-        <RulePreview rule={draft} subject={subject} language={language} />
+          <MetricConfiguration names={draft.metricNames} language={language} disabled={saving}
+            onChange={metricNames => change({ metricNames })}
+            onFocus={(group, locale) => {
+              setLanguage(locale)
+              setDriversOpen(group === "drivers" && draft.allowDriverDrill)
+            }} />
+          </FieldGroup>
+        </div>
+        <RulePreview rule={draft} subject={subject} language={language} driversOpen={driversOpen} onDriversOpen={setDriversOpen} />
       </div>
       <SheetFooter className="shrink-0 flex-row flex-wrap justify-end border-t px-[30px] py-[18px]">
+        {error && <FieldError role="alert" className="me-auto max-w-full wrap-anywhere">{error}</FieldError>}
         <SheetClose asChild><Button type="button" variant="outline" disabled={saving}>取消</Button></SheetClose>
-        <Button type="submit" disabled={saving || !subject || !ready || !selectedRoles.length}>{saving ? "保存中…" : "保存配置"}</Button>
+        <Button type="submit" disabled={saving}>{saving && <Spinner data-icon="inline-start"/>}保存配置</Button>
       </SheetFooter>
     </form>
   )
 }
 
+function simulationStatus(result: MessagePublishResult) {
+  if (result.reason === "ZERO_RESULT") return "预警总量为 0，已跳过发布。"
+  if (result.status === "skipped") return "消息规则、主体、车队范围或目标角色未满足发送条件。"
+  if (result.duplicate) return "该事件已发布，收件箱保留原消息。"
+  return result.phoneReminderAt
+    ? "已进入 Web 和 App 收件箱，休息结束后将复查手机提醒条件。"
+    : "已进入 Web 和 App 收件箱。"
+}
+
 function PendingPhoneReminders() {
-  const history = useDemoView<DemoPublication[]>("view=history", true)
+  const runDemoAction = useApplicationAction()
+  const history = useApplicationView<DemoPublication[]>("view=history", true)
   const [busy, setBusy] = useState("")
   const pendingReminders = history.data?.filter((item): item is DemoPublication & { phoneReminderAt: string } =>
     typeof item.phoneReminderAt === "string"
@@ -333,7 +445,7 @@ function PendingPhoneReminders() {
     setBusy(id)
     try {
       const { remindedCount } = await runDemoAction<{ remindedCount: number }>({ action: "simulate-phone-reminder", messageId: id })
-      toast.success(remindedCount ? `已提醒 ${remindedCount} 位未读用户` : "没有需要提醒的未读用户")
+      toast.success(remindedCount ? `已模拟提醒 ${remindedCount} 位未读用户` : "没有需要提醒的未读用户")
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : "暂时无法模拟手机提醒。")
     } finally {
@@ -356,15 +468,29 @@ function PendingPhoneReminders() {
 }
 
 export function SystemMessageSimulation({ catalog }: { catalog: DemoCatalog }) {
+  const runDemoAction = useApplicationAction()
   const [open, setOpen] = useState(false)
+  const appCode = useApplicationCode()
   const [kind, setKind] = useState<string>(systemDemoKinds[0])
   const [simulateRest, setSimulateRest] = useState(false)
   const [pending, setPending] = useState(false)
   const [result, setResult] = useState<MessagePublishResult>()
   const [error, setError] = useState("")
-  const settings = useDemoView<SystemMessageRule[]>(open ? "view=settings" : "")
+  const settings = useApplicationView<SystemMessageRule[]>(open ? "view=settings" : "")
   const rules = settings.data
-  const fleet = catalog.fleets.find(({ id }) => id === "org-1")
+  const [fleetId,setFleetId]=useState("org-1")
+  const fleet = catalog.fleets.find(({ id }) => id === fleetId)
+  const [raw,setRaw]=useState<string>()
+  const selected=rules?.find(r=>r.kind===kind)
+  const example = selected && (!preset(selected.kind) || selected.supportsDriverDrill)
+    ? sceneExample(sceneOf(selected), selected.kind) : undefined
+  const fleetDrivers = catalog.drivers.filter(driver => driver.organizationId === fleetId)
+  const sample = example && JSON.stringify({
+    ...example, organizationId: fleetId,
+    drivers: example.drivers?.slice(0, fleetDrivers.length).map((row, index) => ({
+      ...row, driverId: fleetDrivers[index].id, driverName: fleetDrivers[index].name,
+    })),
+  }, null, 2)
   if (!fleet) return null
   const organizationId = fleet.id
 
@@ -376,9 +502,10 @@ export function SystemMessageSimulation({ catalog }: { catalog: DemoCatalog }) {
     try {
       setResult(await runDemoAction<MessagePublishResult>({
         action: "simulate-system-message", kind, organizationId, simulateRest, occurrence: crypto.randomUUID(),
+        ...(sample && {event:JSON.parse(raw??sample)}),
       }))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "暂时无法模拟该业务事件。")
+      setError(reason instanceof SyntaxError?"请检查请求 JSON 格式。":reason instanceof Error ? reason.message : "暂时无法模拟该业务事件。")
     } finally {
       setPending(false)
     }
@@ -388,6 +515,7 @@ export function SystemMessageSimulation({ catalog }: { catalog: DemoCatalog }) {
     if (pending) return
     setOpen(next)
     if (!next) {
+      setRaw(undefined)
       setResult(undefined)
       setError("")
     }
@@ -410,22 +538,34 @@ export function SystemMessageSimulation({ catalog }: { catalog: DemoCatalog }) {
           {rules && <FieldGroup>
             <Field>
               <FieldLabel htmlFor="system-demo-scenario">业务场景</FieldLabel>
-              <Select value={kind} onValueChange={(value) => { setKind(value); setResult(undefined); setError("") }} disabled={pending}>
+              <Select value={kind} onValueChange={(value) => { setKind(value); setRaw(undefined); setResult(undefined); setError("") }} disabled={pending}>
                 <SelectTrigger id="system-demo-scenario"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectGroup>{systemDemoKinds.map((item) => <SelectItem key={item} value={item}>{rules.find((rule) => rule.kind === item)?.name ?? item}</SelectItem>)}</SelectGroup></SelectContent>
+                <SelectContent><SelectGroup>{rules.map(item => <SelectItem key={item.kind} value={item.kind}>{item.name}</SelectItem>)}</SelectGroup></SelectContent>
               </Select>
             </Field>
+            <Field>
+              <FieldLabel htmlFor="simulation-org">模拟车队</FieldLabel>
+              <Select value={fleetId} onValueChange={v=>{setFleetId(v);setRaw(undefined);setResult(undefined);setError("")}}>
+                <SelectTrigger id="simulation-org"><SelectValue/></SelectTrigger>
+                <SelectContent><SelectGroup>{catalog.fleets.map(f=><SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}</SelectGroup></SelectContent>
+              </Select>
+            </Field>
+            {sample && <Field>
+              <FieldLabel htmlFor="simulation-event">请求 JSON</FieldLabel>
+              <Textarea id="simulation-event" rows={9} className="max-h-56" value={raw??sample} onChange={e=>{setRaw(e.target.value);setResult(undefined)}}/>
+              <FieldDescription>每次模拟创建一条独立演示事件。仅填写测试数据。</FieldDescription>
+            </Field>}
             <Field orientation="horizontal">
               <Checkbox id="upstream-simulate-rest" checked={simulateRest} disabled={pending} onCheckedChange={(checked) => setSimulateRest(checked === true)} />
               <FieldLabel htmlFor="upstream-simulate-rest">模拟休息时段触发</FieldLabel>
             </Field>
             {error ? <FieldError role="alert">{error}</FieldError> : null}
-            {result ? <p role="status">{result.status === "skipped" ? "消息规则、主体、车队范围或目标角色未满足发送条件。" : result.duplicate ? "该事件已发布，收件箱保留原消息。" : result.phoneReminderAt ? "已进入 Web 和 App 收件箱，手机提醒将在休息结束后发送。" : "已进入 Web 和 App 收件箱。"}</p> : null}
+            {result ? <p role="status">{simulationStatus(result)}</p> : null}
           </FieldGroup>}
           <PendingPhoneReminders />
         </div>
         <DialogFooter className="mx-0 mb-0 shrink-0 flex-row flex-wrap justify-end rounded-none bg-transparent px-[30px] py-[18px]">
-          <Button variant="outline" asChild><Link href={inboxLink(organizationId)}>打开车队收件箱</Link></Button>
+          {appCode === "DSP" && <Button variant="outline" asChild><Link href={inboxLink(organizationId)}>打开车队收件箱</Link></Button>}
           <Button type="submit" disabled={pending || !rules}>{pending ? "触发中…" : "模拟触发"}</Button>
         </DialogFooter>
       </form>
@@ -439,38 +579,41 @@ export function SystemMessageManagement({ catalog, subjects = [], subjectsError,
   subjectsError?: string
   reloadSubjects: () => void
 }) {
-  const settings = useDemoView<SystemMessageRule[]>("view=settings", true)
-  const [selection, setSelection] = useState<{ rule: SystemMessageRule; mode: "details" | "edit"; open: boolean } | null>(null)
+  const settings = useApplicationView<SystemMessageRule[]>("view=settings", true)
+  const [selection, setSelection] = useState<{ rule: SystemMessageRule; mode: "details" | "edit" | "guide"; open: boolean } | null>(null)
+  const app=useApplicationCode()
+  const [busy,setBusy]=useState(false)
   const actionTrigger = useRef<HTMLButtonElement>(null)
   const subjectsById = new Map(subjects.map((subject) => [subject.id, subject]))
 
-  function openRule(rule: SystemMessageRule, mode: "details" | "edit", trigger: HTMLButtonElement) {
+  function openRule(rule: SystemMessageRule, mode: "details" | "edit" | "guide", trigger: HTMLButtonElement) {
     actionTrigger.current = trigger
     setSelection({ rule, mode, open: true })
   }
 
   function closeRule() {
+    if(busy)return
     setSelection((current) => current && { ...current, open: false })
   }
 
   return (
     <>
       <MessageManagementTable
-        label="已登记的系统消息" rows={settings.data} error={settings.error ?? subjectsError} reload={subjectsError ? reloadSubjects : settings.reload} columns={9}
-        searchLabel="消息标题" searchText={(rule) => Object.values(rule.translations).map(({ title }) => title).join(" ")}
+        label="已注册的系统消息" rows={settings.data} error={settings.error ?? subjectsError} reload={subjectsError ? reloadSubjects : settings.reload} columns={9}
+        searchLabel="场景或消息标题" searchText={(rule) => [rule.name,sceneOf(rule).sceneCode,...Object.values(rule.translations).map(({ title }) => title)].join(" ")}
         filter={{ label: "消息主体", allLabel: "全部主体", options: subjects.filter(({ id }) => settings.data?.some((rule) => rule.subjectId === id)).map(({ id, names }) => ({ value: id, label: names.zh })), valueOf: (rule) => rule.subjectId }}
         empty="暂无系统消息"
         className="min-w-[56rem]"
         header={<>
           <TableHead className="w-16 text-center">头像</TableHead>
           <TableHead className="w-32">消息主体</TableHead>
-          <TableHead className="w-52">消息标题</TableHead>
+          <TableHead className="w-52">场景名称</TableHead>
           <TableHead className="w-24">目标 DSP</TableHead>
           <TableHead>目标角色</TableHead>
           <TableHead>状态</TableHead>
           <TableHead className="text-center">休息免打扰</TableHead>
           <TableHead className="text-center">是否展开到司机</TableHead>
-          <TableHead sticky="right" className="w-28 min-w-28 text-center">操作</TableHead>
+          <TableHead sticky="right" className="w-48 min-w-48 text-center">操作</TableHead>
         </>}
         renderRow={(rule) => {
           const subject = subjectsById.get(rule.subjectId)
@@ -485,20 +628,22 @@ export function SystemMessageManagement({ catalog, subjects = [], subjectsError,
               <TableCell>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <span tabIndex={0} className="block max-w-48 truncate rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-ring">{rule.title}</span>
+                    <span tabIndex={0} className="block max-w-48 truncate rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-ring">{rule.name}</span>
                   </TooltipTrigger>
-                  <TooltipContent><span className="wrap-anywhere">{rule.title}</span></TooltipContent>
+                  <TooltipContent><span className="wrap-anywhere">{rule.name}{rule.title&&rule.name!==rule.title?" · "+rule.title:""}</span></TooltipContent>
                 </Tooltip>
+                <span className="block max-w-48 truncate text-muted-foreground" title={rule.name+" · "+sceneOf(rule).sceneCode}>{sceneOf(rule).sceneCode}</span>
               </TableCell>
-              <TableCell className="py-2 whitespace-normal">{ruleTargetDsps(catalog, rule)}</TableCell>
-              <TableCell className="py-2 whitespace-normal">{rule.recipients}</TableCell>
-              <TableCell><Badge variant={rule.enabled ? "success" : "secondary"} size="sm">{rule.enabled ? "已启用" : "已禁用"}</Badge></TableCell>
+              <TableCell className="py-2 whitespace-normal">{rule.subjectId?ruleTargetDsps(catalog, rule):"—"}</TableCell>
+              <TableCell className="py-2 whitespace-normal">{rule.recipients||"—"}</TableCell>
+              <TableCell><Badge variant={rule.enabled ? "success" : "secondary"} size="sm">{sceneStatus(rule)}</Badge></TableCell>
               <TableCell className="text-center">{rule.delayDuringRest ? "开启" : "关闭"}</TableCell>
               <TableCell className="text-center">{rule.allowDriverDrill ? "是" : "否"}</TableCell>
               <TableCell sticky="right" className="text-center">
                 <div className="flex items-center justify-center gap-2">
-                  <Button variant="link" size="xs" onClick={(event) => openRule(rule, "details", event.currentTarget)} aria-label={`查看${rule.title}详情`}>详情</Button>
-                  <Button variant="link" size="xs" disabled={!subject} onClick={(event) => openRule(rule, "edit", event.currentTarget)} aria-label={`编辑${rule.title}`}>编辑</Button>
+                  <Button variant="link" size="xs" onClick={(event) => openRule(rule, "details", event.currentTarget)} aria-label={`查看${rule.name}详情`}>详情</Button>
+                  <Button variant="link" size="xs" onClick={(event) => openRule(rule, "edit", event.currentTarget)} aria-label={`配置${rule.name}`}>配置</Button>
+                  <Button variant="link" size="xs" onClick={e=>openRule(rule,"guide",e.currentTarget)} aria-label={rule.name+"接入说明"}>接入说明</Button>
                 </div>
               </TableCell>
             </TableRow>
@@ -507,7 +652,11 @@ export function SystemMessageManagement({ catalog, subjects = [], subjectsError,
       />
       <Sheet open={selection?.open ?? false} onOpenChange={(open) => { if (!open) closeRule() }}>
         <SheetContent
-          className="data-[side=right]:w-full data-[side=right]:sm:w-[85vw] data-[side=right]:sm:max-w-none"
+          className={selection?.mode === "guide"
+            ? "data-[side=right]:w-full data-[side=right]:sm:max-w-2xl"
+            : "data-[side=right]:w-full data-[side=right]:sm:w-[85vw] data-[side=right]:sm:max-w-none"}
+          showCloseButton={!busy}
+          onInteractOutside={e=>{if(selection?.mode==="edit")e.preventDefault()}}
           onCloseAutoFocus={(event) => {
             if (actionTrigger.current?.isConnected) {
               event.preventDefault()
@@ -516,11 +665,12 @@ export function SystemMessageManagement({ catalog, subjects = [], subjectsError,
           }}
         >
           <SheetHeader className="shrink-0 border-b px-[30px] py-[30px]">
-            <SheetTitle>{selection?.rule.name ?? "系统消息配置"}</SheetTitle>
-            <SheetDescription>{selection?.mode === "details" ? "系统消息详情" : "编辑系统消息配置"}</SheetDescription>
+            <SheetTitle>{selection?.mode==="guide"?"接入说明":selection?.rule.name??"系统消息配置"}</SheetTitle>
+            <SheetDescription>{selection?.mode==="guide"?"查看场景注册定义和消息事件示例":selection?.mode === "details" ? "系统消息详情" : "配置系统消息"}</SheetDescription>
           </SheetHeader>
           {selection?.mode === "details" && <RuleDetails key={selection.rule.kind} rule={selection.rule} catalog={catalog} subject={subjectsById.get(selection.rule.subjectId)} />}
-          {selection?.mode === "edit" && <RuleEditor key={selection.rule.kind} rule={selection.rule} catalog={catalog} subjects={subjects} onSaved={closeRule} />}
+          {selection?.mode==="guide"&&<SceneGuide rule={selection.rule} application={app}/>}
+          {selection?.mode === "edit" && <RuleEditor onBusy={setBusy} key={selection.rule.kind} rule={selection.rule} catalog={catalog} subjects={subjects} onSaved={closeRule} />}
         </SheetContent>
       </Sheet>
     </>

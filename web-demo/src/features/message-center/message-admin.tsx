@@ -10,7 +10,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { ADMIN_SESSION_EXPIRED, MESSAGE_DEMO_URL } from "./demo-client"
 import { MessageSettingsPage } from "./message-settings-page"
 
-export function MessageAdmin({ authenticated }: { authenticated: boolean }) {
+export function MessageAdmin({ authenticated, children }: { authenticated: boolean; children?: React.ReactNode }) {
   const router = useRouter()
   const [active, setActive] = useState(authenticated)
   const [pending, setPending] = useState(false)
@@ -54,13 +54,13 @@ export function MessageAdmin({ authenticated }: { authenticated: boolean }) {
   }
 
   // Mount the polling views only while the management session is valid.
-  if (active) return <MessageSettingsPage />
+  if (active) return children ?? <MessageSettingsPage />
 
   return (
-    <section className="flex flex-1 items-center justify-center py-8" aria-label="消息中心管理登录">
+    <section className="flex flex-1 items-center justify-center py-8" aria-label="系统管理登录">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle><h1>登录消息中心管理</h1></CardTitle>
+          <CardTitle><h1>登录系统管理</h1></CardTitle>
         </CardHeader>
         <CardContent>
           <form method="post" onSubmit={login} aria-busy={pending}>

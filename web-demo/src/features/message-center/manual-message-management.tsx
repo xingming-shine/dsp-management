@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
-import { ChevronDownIcon, PlusIcon } from "lucide-react"
+import { ChevronDownIcon, DownloadIcon, PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -10,6 +10,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -23,8 +24,8 @@ import { invalidDspIds, loadDemoDmsOrgTree, scopeDmsOrgTree, type DmsOrgSnapshot
 import { roleCatalog, type Role } from "@/features/system-management/role-policy-data"
 import { useTimezone } from "@/features/preferences/timezone-store"
 import { formatDateTime } from "@/lib/date-time"
-import { fleetName, runDemoAction } from "./demo-client"
-import { ANNOUNCEMENT_BODY_MAX_LENGTH, ANNOUNCEMENT_TITLE_MAX_LENGTH, announcementLocales, REST_DO_NOT_DISTURB_DESCRIPTION, type AnnouncedMessage, type AnnouncementAudience, type AnnouncementContent, type AnnouncementDocument, type AnnouncementDraft, type AnnouncementLocale, type AnnouncementTargetScope, type AnnouncementVersion, type DemoCatalog, type ManagedMessageSubject, type ManualMessageRow } from "./demo-types"
+import { downloadAnnouncementReceipts, fleetName } from "./demo-client"
+import { MESSAGE_BODY_MAX_LENGTH, MESSAGE_TITLE_MAX_LENGTH, announcementLocales, REST_DO_NOT_DISTURB_DESCRIPTION, type AnnouncedMessage, type AnnouncementAudience, type AnnouncementContent, type AnnouncementDocument, type AnnouncementDraft, type AnnouncementLocale, type AnnouncementTargetScope, type AnnouncementVersion, type DemoCatalog, type ManagedMessageSubject, type ManualMessageRow } from "./demo-types"
 import { announcementDocument, announcementVersionComplete, announcementVersions, firstIncompleteAnnouncementLanguage, localizedAnnouncement, summarizeAnnouncement, trimAnnouncementDocument } from "./announcement-content"
 import { AppPreview, MessageAppPreview } from "./message-app-preview"
 import { AnnouncementRichTextEditor } from "./announcement-rich-text-editor"
@@ -33,11 +34,12 @@ import { MessageManagementTable } from "./management-table"
 import { MessageSubjectAvatar } from "./message-subject-avatar"
 import { MessageSubjectSelect } from "./message-subject-select"
 import { DEFAULT_MANUAL_SUBJECT_ID } from "./system-message-catalog"
-import { useDemoView } from "./use-demo-view"
+import { useManagementAccess } from "./management-access"
+import { useApplicationCode, useApplicationAction, useApplicationView } from "./application-context"
 
 const statuses = { draft: "草稿", published: "已发布", withdrawn: "已撤回" }
 const historyActions = { published: "发布", updated: "更新通知", withdrawn: "撤回" }
-const bodyLengthError = `消息内容最多允许 ${ANNOUNCEMENT_BODY_MAX_LENGTH} 个字符。`
+const bodyLengthError = `消息内容最多允许 ${MESSAGE_BODY_MAX_LENGTH} 个字符。`
 const announcementSheet = "data-[side=right]:w-full data-[side=right]:sm:max-w-none data-[side=right]:lg:w-3/4"
 const announcementSheetHeader = "shrink-0 border-b px-[30px] py-4"
 const announcementSheetBody = "grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_clamp(22rem,42%,452px)] lg:overflow-hidden"
@@ -145,6 +147,7 @@ function AnnouncementEditor({ catalog, subjects, roles, draft, publication, pref
   validateForPublish?: boolean
   onSaved: () => void
 }) {
+  const runDemoAction = useApplicationAction()
   const initial = publication ?? draft
   const [targetScope, setTargetScope] = useState<AnnouncementTargetScope>(draft?.targetScope ?? "selected")
   const [organizationIds, setOrganizationIds] = useState(() => draft ? fixedAnnouncementTargets(draft) : [])
@@ -210,11 +213,17 @@ function AnnouncementEditor({ catalog, subjects, roles, draft, publication, pref
     if (pending || reading || (!publication && (!hasContent || !audienceReady))) return
     for (const key of announcementLocales) {
       const version = translations[key]
+      // Keep older long titles editable without truncating them on load.
+      if (version.title.length > MESSAGE_TITLE_MAX_LENGTH) {
+        setLanguage(key)
+        setValidationIssue({ language: key, field: "title", message: `消息标题最多允许 ${MESSAGE_TITLE_MAX_LENGTH} 个字符。` })
+        return
+      }
       const issue = publication && !version.title.trim()
         ? { field: "title" as const, message: "请填写消息标题。" }
         : publication && !version.format
           ? { field: "body" as const, message: "请填写消息内容或插入图片。" }
-          : version.body.length > ANNOUNCEMENT_BODY_MAX_LENGTH
+          : version.body.length > MESSAGE_BODY_MAX_LENGTH
             ? { field: "body" as const, message: bodyLengthError }
             : undefined
       if (issue) {
@@ -306,7 +315,7 @@ function AnnouncementEditor({ catalog, subjects, roles, draft, publication, pref
               <FieldLabel htmlFor="announcement-title">消息标题</FieldLabel>
               <Input id="announcement-title" name="title" lang={language} value={versions[language].title}
                 aria-invalid={validationIssue?.language === language && validationIssue.field === "title"}
-                onChange={(event) => updateVersion({ title: event.target.value })} maxLength={ANNOUNCEMENT_TITLE_MAX_LENGTH} />
+                onChange={(event) => updateVersion({ title: event.target.value })} maxLength={MESSAGE_TITLE_MAX_LENGTH} />
               {validationIssue?.language === language && validationIssue.field === "title" && <FieldError>{validationIssue.message}</FieldError>}
             </Field>
             <Field>
@@ -315,7 +324,7 @@ function AnnouncementEditor({ catalog, subjects, roles, draft, publication, pref
                 autoFocus={validationIssue?.language === language && validationIssue.field === "body"}
                 onChange={(richText) => updateVersion({ richText })} onReading={setReading} />
               {validationIssue?.language === language && validationIssue.field === "body" ? <FieldError>{validationIssue.message}</FieldError>
-                : content.body.length > ANNOUNCEMENT_BODY_MAX_LENGTH && <FieldError>{bodyLengthError}</FieldError>}
+                : content.body.length > MESSAGE_BODY_MAX_LENGTH && <FieldError>{bodyLengthError}</FieldError>}
             </Field>
           </TabsContent>
         </Tabs>
@@ -346,6 +355,23 @@ function AnnouncementDetails({ publication, status, timeZone, language, onLangua
   onWithdraw: (trigger: HTMLButtonElement) => void
 }) {
   const { subject, recipientCount, readCount } = publication
+  const appCode = useApplicationCode()
+  const { data: access } = useManagementAccess()
+  const [exporting, setExporting] = useState(false)
+  const readRate = recipientCount ? readCount / recipientCount : 0
+
+  async function exportReceipts() {
+    setExporting(true)
+    try {
+      const count = await downloadAnnouncementReceipts(appCode, publication.id, timeZone)
+      toast.success(`已导出 ${count} 条收件明细`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "导出失败，请重试。")
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const history = publication.history.toReversed().sort((a, b) => b.at.localeCompare(a.at))
   const versions = announcementVersions(publication)
 
@@ -363,10 +389,19 @@ function AnnouncementDetails({ publication, status, timeZone, language, onLangua
           </AnnouncementAudienceSummary>
         </section>
         <section className="flex flex-col gap-3 border-t pt-5" aria-labelledby="announcement-publication-heading">
-          <h3 id="announcement-publication-heading" className="text-base font-medium">发布记录</h3>
-          <dl className={announcementDetailFields}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="announcement-publication-heading" className="text-base font-medium">发布记录</h3>
+            {access?.exportRecipients && <Button type="button" variant="outline" size="sm"
+              disabled={exporting || !recipientCount} onClick={exportReceipts}>
+              {exporting ? <Spinner data-icon="inline-start" /> : <DownloadIcon data-icon="inline-start" />}
+              {exporting ? "导出中…" : "导出明细"}
+            </Button>}
+          </div>
+          <dl className={announcementDetailFields + " sm:grid-cols-4"}>
             <div><dt className="text-muted-foreground">推送人数</dt><dd className="tabular-nums">{recipientCount}</dd></div>
             <div><dt className="text-muted-foreground">已读人数</dt><dd className="tabular-nums">{readCount}</dd></div>
+            <div><dt className="text-muted-foreground">未读人数</dt><dd className="tabular-nums">{recipientCount - readCount}</dd></div>
+            <div><dt className="text-muted-foreground">已读率</dt><dd className="tabular-nums">{(readRate * 100).toFixed(2)}%</dd></div>
           </dl>
           {history.length > 0 ? <ol className="audit-timeline" aria-label="人工消息操作记录">
             {history.map((entry, index) => <li key={`${entry.action}-${entry.revision}`} className="audit-timeline__item" data-latest={index === 0}>
@@ -406,8 +441,9 @@ function AnnouncementDetails({ publication, status, timeZone, language, onLangua
 }
 
 export function ManualMessageManagement({ catalog }: { catalog: DemoCatalog }) {
-  const messages = useDemoView<ManualMessageRow[]>("view=manual-messages", true)
-  const subjects = useDemoView<ManagedMessageSubject[]>("view=subjects", true)
+  const runDemoAction = useApplicationAction()
+  const messages = useApplicationView<ManualMessageRow[]>("view=manual-messages", true)
+  const subjects = useApplicationView<ManagedMessageSubject[]>("view=subjects", true)
   const [editing, setEditing] = useState<AnnouncementDraft>()
   const [validateForPublish, setValidateForPublish] = useState(false)
   const [open, setOpen] = useState(false)
@@ -429,7 +465,7 @@ export function ManualMessageManagement({ catalog }: { catalog: DemoCatalog }) {
   const selected = latest && latest.status !== "draft" ? latest : selection
   const publishingSender = publishing && subjects.data?.find(({ id }) => id === (publishing.subjectId ?? DEFAULT_MANUAL_SUBJECT_ID))
   function openEditor(draft?: AnnouncementDraft, forPublish = false) {
-    setRoles(availableMessageRoles())
+    setRoles(availableMessageRoles(catalog))
     setEditing(draft)
     setValidateForPublish(forPublish)
     setOpen(true)
@@ -442,7 +478,7 @@ export function ManualMessageManagement({ catalog }: { catalog: DemoCatalog }) {
   }
 
   async function publish(draft: AnnouncementDraft) {
-    const authorizedRoles = new Set(availableMessageRoles().map(({ id }) => id))
+    const authorizedRoles = new Set(availableMessageRoles(catalog).map(({ id }) => id))
     if ((draft.roleIds ?? ["role-manager"]).some((id) => !authorizedRoles.has(id))) {
       toast.error("目标角色已变化，请编辑消息后重新选择。")
       return

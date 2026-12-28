@@ -1,5 +1,7 @@
 "use client"
 
+import { useApplicationAction } from "./application-context"
+
 import Image from "next/image"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon } from "lucide-react"
@@ -13,7 +15,6 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { TableCell, TableHead, TableRow } from "@/components/ui/table"
-import { runDemoAction } from "./demo-client"
 import { SUBJECT_AVATAR_MAX_BYTES, SUBJECT_AVATAR_TYPES, type ManagedMessageSubject } from "./demo-types"
 import { MessageManagementTable } from "./management-table"
 import { MessageSubjectAvatar } from "./message-subject-avatar"
@@ -29,6 +30,7 @@ function SubjectEditor({ subject, onClose, onSaving }: {
   onClose: () => void
   onSaving: (saving: boolean) => void
 }) {
+  const runDemoAction = useApplicationAction()
   const [enabled, setEnabled] = useState(subject?.enabled ?? true)
   const [avatar, setAvatar] = useState(subject?.avatar)
   const [error, setError] = useState("")
@@ -141,6 +143,7 @@ function SubjectEditor({ subject, onClose, onSaving }: {
 }
 
 function SubjectOrderEditor({ subjects, onClose, onDirtyChange }: { subjects: ManagedMessageSubject[]; onClose: () => void; onDirtyChange: (dirty: boolean) => void }) {
+  const runDemoAction = useApplicationAction()
   const [orderedIds, setOrderedIds] = useState(subjects.map(({ id }) => id))
   const [saving, setSaving] = useState(false)
   const draggedId = useRef<string | null>(null)
@@ -208,6 +211,7 @@ function SubjectOrderEditor({ subjects, onClose, onDirtyChange }: { subjects: Ma
 }
 
 export function MessageSubjectManagement({ data, error, reload }: { data?: ManagedMessageSubject[]; error?: string; reload: () => void }) {
+  const runDemoAction = useApplicationAction()
   const [editing, setEditing] = useState<ManagedMessageSubject | null>()
   const [saving, setSaving] = useState(false)
   const [target, setTarget] = useState<ManagedMessageSubject>()
@@ -270,7 +274,7 @@ export function MessageSubjectManagement({ data, error, reload }: { data?: Manag
       <SheetContent className="data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
         <SheetHeader className="shrink-0 border-b px-[30px] py-[30px]">
           <SheetTitle>调整消息主体顺序</SheetTitle>
-          <SheetDescription>拖动或使用上移、下移调整全局顺序。App 顶部只展示已启用的主体，并沿用这里的先后顺序。</SheetDescription>
+          <SheetDescription>拖动或使用上移、下移调整当前应用的主体顺序。App 顶部只展示已启用的主体，并沿用这里的先后顺序。</SheetDescription>
         </SheetHeader>
         {sorting && <SubjectOrderEditor subjects={sorting} onClose={closeSorting} onDirtyChange={setSortDirty} />}
       </SheetContent>

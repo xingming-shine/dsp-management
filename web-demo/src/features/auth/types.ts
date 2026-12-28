@@ -16,6 +16,7 @@ export interface SessionUser {
 export interface AuthSession {
   user: SessionUser
   isSystemAdmin?: boolean
+  systemRoleIds: string[]
   organizations: OrganizationSummary[]
   currentOrganizationId: string
   permissions: string[]

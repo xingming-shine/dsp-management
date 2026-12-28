@@ -59,6 +59,7 @@ export function legacyPreviewBodyRanges(kind: SystemMessageRule["kind"], body: s
 }
 
 export function inboxPreviewEvent(rule: SystemMessageRule, organizationId: string, drivers: DemoDriver[], id: string, variant: number): InboxPreviewEvent {
+  if (rule.kind.startsWith("scene:")) throw new Error("自定义场景使用配置示例")
   const previewKind = systemDemoKinds.find((kind) => kind === rule.kind)
   const event = previewKind && systemDemoEvent(previewKind, organizationId, drivers)
   if (event) {
@@ -68,7 +69,7 @@ export function inboxPreviewEvent(rule: SystemMessageRule, organizationId: strin
     }
     return {
       variables: event.variables, titleEn: event.titleEn, bodyEn: event.bodyEn, details: event.details,
-      system: { appAction: event.appAction, metrics: event.metrics, webPath: `${url.pathname}${url.search}`, snapshot: event.snapshot },
+      system: { businessId: event.businessId, appAction: event.appAction, metrics: event.metrics, webPath: `${url.pathname}${url.search}`, snapshot: event.snapshot },
     }
   }
 

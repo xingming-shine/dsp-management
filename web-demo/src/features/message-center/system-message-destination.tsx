@@ -1,5 +1,7 @@
 "use client"
 
+import type { DriverDetailResult } from "./message-scene"
+import { driverDisplayMetrics } from "./system-message-translations"
 import Link from "next/link"
 import { useState } from "react"
 import { Alert, AlertTitle } from "@/components/ui/alert"
@@ -18,15 +20,15 @@ import { useDemoView } from "./use-demo-view"
 
 function DriverBreakdown({ message }: { message: DemoMessage }) {
   const query = new URLSearchParams({ view: "system-detail", level: "drivers", organizationId: message.organizationId, messageId: message.id })
-  const { data, error, reload } = useDemoView<SystemMessageDetails>(query.toString())
+  const { data, error, reload } = useDemoView<DriverDetailResult>(query.toString())
   if (error) return <Alert variant="destructive"><AlertTitle>{error}</AlertTitle><Button variant="outline" size="sm" onClick={reload}>重试</Button></Alert>
   if (!data) return <Skeleton aria-label="正在加载司机明细" className="h-24 w-full" />
-  const rows = data.drivers ?? []
+  const rows = data.drivers.map(row => ({ ...row, metrics: driverDisplayMetrics(row.metrics, message.system?.driverMetricNames) }))
   if (!rows.length) return <p className="text-sm text-muted-foreground">本次统计窗口暂无可查看的司机明细。</p>
   return <Table variant="grid" aria-label={`${message.title}司机明细`} className="min-w-[46rem]">
     <TableHeader><TableRow><TableHead>司机姓名</TableHead>{rows[0].metrics.map(({ label }) => <TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
-    <TableBody>{rows.map((item) => <TableRow key={item.id}>
-      <TableCell>{item.name}</TableCell>{item.metrics.map(({ label, value }) => <TableCell key={label} className="tabular-nums">{value}</TableCell>)}
+    <TableBody>{rows.map((item) => <TableRow key={item.driverId}>
+      <TableCell>{item.driverName}</TableCell>{item.metrics.map(({ label, value }) => <TableCell key={label} className="tabular-nums">{value}</TableCell>)}
     </TableRow>)}</TableBody>
   </Table>
 }

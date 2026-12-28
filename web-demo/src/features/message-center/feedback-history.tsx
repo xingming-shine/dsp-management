@@ -18,7 +18,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { StatusMultiSelect } from "@/features/live-dashboard/components/status-multi-select"
 import { useTimezone } from "@/features/preferences/timezone-store"
 import { formatDateTime } from "@/lib/date-time"
-import { mockSession } from "@/mocks/session"
 import { downloadFeedback, fleetName } from "./demo-client"
 import type { DemoCatalog, FeedbackEntry } from "./demo-types"
 import { feedbackCutoff, feedbackDay, feedbackUsers, filterFeedback, type FeedbackQuery } from "./feedback"
@@ -28,7 +27,7 @@ import { useDemoView } from "./use-demo-view"
 
 const empty: FeedbackQuery = { user: "", keyword: "", fleets: [] }
 
-export function FeedbackHistory({ catalog }: { catalog: DemoCatalog }) {
+export function FeedbackHistory({ catalog, canExport }: { catalog: DemoCatalog; canExport: boolean }) {
   const { data, error, reload } = useDemoView<FeedbackEntry[]>("view=feedback", true)
   const timeZone = useTimezone()
   const [draft, setDraft] = useState(empty)
@@ -45,7 +44,6 @@ export function FeedbackHistory({ catalog }: { catalog: DemoCatalog }) {
   const users = matches && feedbackUsers(matches)
   const current = Math.min(page, Math.max(1, Math.ceil((users?.length ?? 0) / size)))
   const filtered = Boolean(query.user || query.keyword || query.range || query.fleets.length)
-  const canExport = mockSession.isSystemAdmin && mockSession.permissions.includes("download_file")
   const matchingCount = exportTarget ? matches?.filter(entry => entry.userId === exportTarget.userId).length ?? 0 : 0
   const totalCount = exportTarget ? data?.filter(entry => entry.userId === exportTarget.userId).length ?? 0 : 0
 
@@ -167,7 +165,7 @@ export function FeedbackHistory({ catalog }: { catalog: DemoCatalog }) {
         </TableCell></TableRow>}
       </TableBody>
     </Table>
-    <Dialog open={Boolean(exportTarget)} onOpenChange={open => { if (!open && !pending) setExportTarget(undefined) }}>
+    <Dialog open={canExport && Boolean(exportTarget)} onOpenChange={open => { if (!open && !pending) setExportTarget(undefined) }}>
       <DialogContent className="max-h-[calc(100dvh-32px)] overflow-y-auto p-0" showCloseButton={!pending}
         onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus({ preventScroll: true }) }}>
         <DialogHeader className="px-[30px] pt-[30px]">

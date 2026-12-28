@@ -7,7 +7,7 @@ function respond(status: number, error?: string) {
 }
 
 async function sessionRequest(request: Request) {
-  if (!MESSAGE_DEMO_ENABLED || !mockSession.isSystemAdmin) return respond(403, "无权访问消息管理。")
+  if (!MESSAGE_DEMO_ENABLED || !mockSession.systemRoleIds.length) return respond(403, "无权访问消息管理。")
   const origin = request.headers.get("origin")
   const url = new URL(request.url)
   if (!origin || (origin !== url.origin && origin !== `${url.protocol}//${request.headers.get("host")}`)) {

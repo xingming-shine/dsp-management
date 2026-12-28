@@ -1,7 +1,7 @@
 "use client"
 
 import Image from "next/image"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { ChevronLeftIcon, ChevronRightIcon, SendIcon, XIcon } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
@@ -65,41 +65,73 @@ function reply(question: string, language: AnnouncementLocale) {
 type Turn = { id: string; sentAt: string; question: string; answer: string }
 type AssistantProps = { scope: Extract<DemoInboxScope, {viewer: "dsp"}>; language: AnnouncementLocale; hidden: boolean }
 
+// In-memory per tab. A fleet switch remounts the popover, including during a request.
+type Conversation = { draft: string; turns: Turn[]; failed: Turn[] }
+const empty: Conversation = { draft: "", turns: [], failed: [] }
+const conversations = new Map<string, Conversation>()
+const pending = new Map<string, { scope: AssistantProps["scope"]; turn: Turn }>()
+const waiting = new Set<string>()
+const listeners = new Set<() => void>()
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+function keyFor(scope: AssistantProps["scope"]) {
+  return JSON.stringify([scope.accountId ?? mockSession.user.id, scope.organizationId])
+}
+
+function update(key: string, change: Partial<Conversation>) {
+  conversations.set(key, { ...(conversations.get(key) ?? empty), ...change })
+  listeners.forEach(listener => listener())
+}
+
+async function sync(scope: AssistantProps["scope"], turn: Turn) {
+  if (waiting.has(turn.id)) return
+  waiting.add(turn.id)
+  const key = keyFor(scope)
+  try {
+    await runDemoAction({ action: "feedback", source: "Web", ...scope, ...turn })
+    pending.delete(turn.id)
+  } catch {
+    pending.set(turn.id, { scope, turn })
+  } finally {
+    waiting.delete(turn.id)
+    const failed = Array.from(pending.values()).filter(item => keyFor(item.scope) === key)
+    update(key, { failed: failed.map(item => item.turn) })
+  }
+}
+
 export function FleetAssistant({ scope, language, hidden }: AssistantProps) {
   const t = words[language]
   const { container, ...dock } = useAssistantDock(scope.accountId ?? mockSession.user.id)
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState("")
-  const [turns, setTurns] = useState<Turn[]>([])
-  const [failed, setFailed] = useState<Turn[]>([])
-  const waiting = useRef(new Set<string>())
+  const key = keyFor(scope)
+  const accountId = scope.accountId ?? mockSession.user.id
+  const { draft, turns, failed } = useSyncExternalStore(subscribe, () => conversations.get(key) ?? empty, () => empty)
   const input = useRef<HTMLTextAreaElement>(null)
 
-  // Retries reuse the original turn, including its id, time and answer language.
-  async function sync(turn: Turn) {
-    if (waiting.current.has(turn.id)) return
-    waiting.current.add(turn.id)
-    try {
-      await runDemoAction({ action: "feedback", source: "Web", ...scope, ...turn })
-      setFailed(items => items.filter(item => item.id !== turn.id))
-    } catch {
-      setFailed(items => items.includes(turn) ? items : [...items, turn])
-    } finally { waiting.current.delete(turn.id) }
-  }
-  function retry() { failed.forEach(turn => void sync(turn)) }
+  function setDraft(draft: string) { update(key, { draft }) }
+  function retry() { failed.forEach(turn => void sync(scope, turn)) }
   useEffect(() => {
-    window.addEventListener("online", retry)
-    return () => window.removeEventListener("online", retry)
-  })
+    function retryAccount() {
+      for (const item of pending.values()) {
+        if ((item.scope.accountId ?? mockSession.user.id) === accountId) void sync(item.scope, item.turn)
+      }
+    }
+    window.addEventListener("online", retryAccount)
+    return () => window.removeEventListener("online", retryAccount)
+  }, [accountId])
   function send(value: string) {
     const question = value.trim()
     if (!question) return
     const turn = { id: crypto.randomUUID(), sentAt: new Date().toISOString(), question, answer: reply(question, language) }
-    setTurns(items => [...items, turn])
+    update(key, { turns: [...turns, turn] })
     if (value === draft) setDraft("")
     input.current?.focus()
-    void sync(turn)
+    void sync(scope, turn)
   }
   function toggleDock() {
     setOpen(false)

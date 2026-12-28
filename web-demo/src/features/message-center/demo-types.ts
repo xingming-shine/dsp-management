@@ -4,7 +4,7 @@ export const upstreamMessageKinds = [
   "pod-alert", "delivery-exception", "daily-report", "weekly-report", "monthly-report", "monthly-drivers",
 ] as const
 export type UpstreamMessageKind = typeof upstreamMessageKinds[number]
-export type SystemMessageKind = UpstreamMessageKind
+export type SystemMessageKind = UpstreamMessageKind | `scene:${string}`
 export type MessageKind = SystemMessageKind | "announcement" | "training" | "assessment" | "shift"
 
 export interface MessageSubjectIdentity {
@@ -31,13 +31,28 @@ export const SUBJECT_AVATAR_MAX_BYTES = 1024 * 1024
 export const systemDemoKinds = ["problem-due", "claim-supplement", "delivery-exception"] as const
 export type SystemDemoKind = typeof systemDemoKinds[number]
 
+export const METRIC_NAME_MAX_LENGTH = 200
+export type MetricLabels = Record<AnnouncementLocale, string>
+export type MetricNames = Record<"summary" | "drivers", Record<string, MetricLabels>>
+
 export interface MessageMetric {
+  code?: string
   label: string
   labelEn?: string
+  translations?: Record<AnnouncementLocale, { label: string; value: string | number }>
   value: string | number
 }
 
 export interface SystemMessageContent {
+  driverMetricNames?: MetricNames["drivers"]
+  businessId?: string
+  sceneCode?: string
+  canNavigate?: boolean
+  definitionVersion?: number
+  sceneVersion?: number
+  webTarget?: keyof typeof import("./message-scene").webTargets
+  appTarget?: keyof typeof import("./message-scene").appTargets
+  detailSource?: string
   subject?: MessageSubjectIdentity
   topic?: string
   topicEn?: string
@@ -51,6 +66,7 @@ export interface SystemMessageContent {
 }
 
 export interface SystemMessageDetails {
+  driverSnapshot?: import("./message-scene").DriverRow[]
   problem?: { taskId: string; waybill: string; driver: string; type: string; typeEn: string; instruction: string; instructionEn: string; deadline: string }
   drivers?: Array<{ id: string; name: string; metrics: MessageMetric[] }>
 }
@@ -91,6 +107,7 @@ export interface DemoMessage {
   titleEn?: string
   body: string
   bodyEn?: string
+  localizedVariables?: boolean
   variableRanges?: Partial<Record<SystemCopyField, SystemVariableRange[]>>
   image?: string
   richText?: AnnouncementDocument
@@ -109,6 +126,7 @@ export interface DemoMessage {
 export interface InboxMessage extends DemoMessage {
   readAt: string | null
   phoneRemindedAt?: string
+  phoneReminderLanguage?: AnnouncementLocale
 }
 
 export interface DemoPublication extends DemoMessage {
@@ -118,6 +136,8 @@ export interface DemoPublication extends DemoMessage {
 }
 
 export interface SystemMessageRule {
+  definitionVersion?: number
+  scene?: import("./message-scene").Scene
   kind: SystemMessageKind
   subjectId: string
   name: string
@@ -131,6 +151,7 @@ export interface SystemMessageRule {
   title: string
   body: string
   translations: SystemMessageTranslations
+  metricNames: MetricNames
   supportsDriverDrill: boolean
   allowDriverDrill: boolean
   enabled: boolean
@@ -144,17 +165,19 @@ export interface SystemMessageRule {
     sampleVariables: Record<string, string>
     metrics: MessageMetric[]
     driverFields: string[]
+    previewDrivers?: SystemMessageDetails["drivers"]
   }
 }
 
-export const REST_DO_NOT_DISTURB_DESCRIPTION = "消息立即进入收件箱。开启后，今日 22:00 至次日 08:00 期间暂停手机提醒，次日08:00 后仅提醒未读用户。"
-export const SYSTEM_MESSAGE_TITLE_MAX_LENGTH = 80
-export const SYSTEM_MESSAGE_BODY_MAX_LENGTH = 800
+export const REST_DO_NOT_DISTURB_DESCRIPTION = "消息立即进入收件箱。开启后，每日 22:00 至次日 08:00 暂停手机提醒，休息时段结束后仅提醒仍未读的用户。"
+export const MESSAGE_TITLE_MAX_LENGTH = 200
+export const MESSAGE_BODY_MAX_LENGTH = 5000
 
 export interface MessagePublishResult {
   id: string
   duplicate: boolean
   status: "published" | "skipped"
+  reason?: "ZERO_RESULT"
   phoneReminderAt?: string
 }
 
@@ -246,8 +269,6 @@ export interface DemoInbox {
   withdrawnIds?: string[]
 }
 
-export const ANNOUNCEMENT_TITLE_MAX_LENGTH = 500
-export const ANNOUNCEMENT_BODY_MAX_LENGTH = 5000
 export const ANNOUNCEMENT_IMAGE_MAX_BYTES = 2 * 1024 * 1024
 
 export function announcementFormat(content: Pick<AnnouncementContent, "format" | "image" | "body">): AnnouncementFormat {
@@ -260,6 +281,7 @@ export interface AssessmentDetails {
 }
 
 export interface DemoCatalog {
+  configuredRoles: string[]
   fleets: Array<{ id: string; name: string }>
   drivers: DemoDriver[]
 }

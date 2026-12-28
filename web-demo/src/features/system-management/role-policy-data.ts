@@ -15,11 +15,32 @@ export const roleCatalog: Role[] = [
 export const superAdminRole: Role = { id: "role-super-manager", name: "DSP Super Manager", level: "Gofo-Express 总部" }
 
 export const initialRolePolicies: Record<string, RolePolicy> = Object.fromEntries(matrixRoleIds.map((roleId) => [roleId, {
-  web: { login: matrixLogin.web[roleId], grants: permissionMatrix.web.filter((row) => roleId === superAdminRole.id || row.allowed.includes(roleId)).map((row) => row.code) },
-  app: { login: matrixLogin.app[roleId], grants: permissionMatrix.app.filter((row) => roleId === superAdminRole.id || row.allowed.includes(roleId)).map((row) => row.code) },
+  web: { login: matrixLogin.web[roleId], grants: permissionMatrix.web.filter((row) => row.defaultRoles.includes(roleId)).map((row) => row.code) },
+  app: { login: matrixLogin.app[roleId], grants: permissionMatrix.app.filter((row) => row.defaultRoles.includes(roleId)).map((row) => row.code) },
 }]))
 
-export const ROLE_POLICY_STORAGE_KEY = "dsp-system-permissions-demo-v7"
+// Ignore retired role fields in old browser and database snapshots.
+export function pagePolicies(policies: Record<string, RolePolicy>): Record<string, RolePolicy> {
+  const platform = ({ login, grants }: RolePolicy["web"]) => ({ login, grants })
+  return Object.fromEntries(Object.entries(policies).map(([id, policy]) =>
+    [id, { web: platform(policy.web), app: platform(policy.app) }]))
+}
+
+export const ROLE_POLICY_STORAGE_KEY = "dsp-system-permissions-demo-v8"
+export function migrateV7RolePolicies(previous: Record<string, RolePolicy>) {
+  const policies = { ...initialRolePolicies, ...previous }
+  for (const [id, policy] of Object.entries(previous)) {
+    const defaults = initialRolePolicies[id]
+    if (!defaults) continue
+    const extend = (platform: "web" | "app") => ({
+      ...policy[platform],
+      grants: [...new Set([...policy[platform].grants, ...defaults[platform].grants.filter(code => /^(system|web|app)\.(messages|assistant|feedback)\./.test(code))])],
+    })
+    policies[id] = { web: extend("web"), app: extend("app") }
+  }
+  return policies
+}
+
 const presetRoleIds = new Set<string>(matrixRoleIds)
 
 export function migrateV5RolePolicies(previous: Record<string, RolePolicy>): Record<string, RolePolicy> {
@@ -47,7 +68,7 @@ export function migrateOldRolePolicies(previous: Record<string, RolePolicy>): Re
 // Prototype-only reader. The real product reads the saved DSP role policy by DMS roleId.
 export function readSavedRolePolicies(): Record<string, RolePolicy> | null {
   if (typeof window === "undefined") return initialRolePolicies
-  for (const key of [ROLE_POLICY_STORAGE_KEY, "dsp-system-permissions-demo-v6", "dsp-system-permissions-demo-v5", "dsp-system-permissions-demo-v4", "dsp-system-permissions-demo-v3", "dsp-system-permissions-demo-v2", "dsp-system-permissions-demo-v1"]) {
+  for (const key of [ROLE_POLICY_STORAGE_KEY, "dsp-system-permissions-demo-v7", "dsp-system-permissions-demo-v6", "dsp-system-permissions-demo-v5", "dsp-system-permissions-demo-v4", "dsp-system-permissions-demo-v3", "dsp-system-permissions-demo-v2", "dsp-system-permissions-demo-v1"]) {
     try {
       const raw = window.localStorage.getItem(key)
       if (!raw) continue
@@ -62,7 +83,14 @@ export function readSavedRolePolicies(): Record<string, RolePolicy> | null {
           const entry = policy[platform] as { login?: unknown; grants?: unknown } | undefined
           return typeof entry?.login === "boolean" && Array.isArray(entry.grants)
         })
-      })) return key === ROLE_POLICY_STORAGE_KEY ? policies as Record<string, RolePolicy> : key === "dsp-system-permissions-demo-v6" ? migrateV6RolePolicies(policies as Record<string, RolePolicy>) : key === "dsp-system-permissions-demo-v5" ? migrateV6RolePolicies(migrateV5RolePolicies(policies as Record<string, RolePolicy>)) : migrateOldRolePolicies(policies as Record<string, RolePolicy>)
+      })) {
+        const saved = policies as Record<string, RolePolicy>
+        if (key === ROLE_POLICY_STORAGE_KEY) return pagePolicies(saved)
+        if (key === "dsp-system-permissions-demo-v7") return migrateV7RolePolicies(saved)
+        if (key === "dsp-system-permissions-demo-v6") return migrateV7RolePolicies(migrateV6RolePolicies(saved))
+        if (key === "dsp-system-permissions-demo-v5") return migrateV7RolePolicies(migrateV6RolePolicies(migrateV5RolePolicies(saved)))
+        return migrateOldRolePolicies(saved)
+      }
       return null
     } catch { return null }
   }

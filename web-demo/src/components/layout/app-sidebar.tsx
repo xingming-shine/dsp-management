@@ -1,5 +1,7 @@
 "use client"
 
+import { useManagementAccess } from "@/features/message-center/management-access"
+
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { ChevronRightIcon, PackageCheckIcon } from "lucide-react"
@@ -28,7 +30,6 @@ import {
   systemNavigation,
   type NavigationItem,
 } from "@/config/navigation"
-import { mockSession } from "@/mocks/session"
 import { useClaimAppealAccess } from "@/features/claim-appeals/use-access"
 
 function isActive(item: NavigationItem, pathname: string): boolean {
@@ -214,6 +215,7 @@ function NavigationGroup({
 }
 
 export function AppSidebar() {
+  const { systemItems, systemHref } = useManagementAccess()
   const pathname = usePathname()
   const claimAccess = useClaimAppealAccess()
   const isSystemRoute = pathname.startsWith("/system/")
@@ -229,7 +231,7 @@ export function AppSidebar() {
               tooltip="DSP 管理系统"
               className="h-10 px-2"
             >
-              <Link href={isSystemRoute ? "/system/permissions" : "/"}>
+              <Link href={isSystemRoute && systemHref ? systemHref : "/"}>
                 <span className="relative flex size-8 items-center justify-center rounded-full bg-foreground text-background">
                   <PackageCheckIcon />
                   <span
@@ -273,8 +275,8 @@ export function AppSidebar() {
                   />
                 )
               })}
-              {mockSession.isSystemAdmin && (
-                <NavigationGroup item={systemNavigation} pathname={pathname} />
+              {systemItems.length > 0 && (
+                <NavigationGroup item={{ ...systemNavigation, children: systemItems }} pathname={pathname} />
               )}
             </SidebarMenu>
           </SidebarGroupContent>

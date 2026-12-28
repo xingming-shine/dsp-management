@@ -85,6 +85,7 @@ import { useOrganization } from "@/features/organizations/organization-context"
 import { useProfile } from "@/features/auth/profile-context"
 import { mockDspGateway } from "@/services/mock-dsp-gateway"
 import { MESSAGE_DEMO_ENABLED } from "@/features/message-center/demo-types"
+import { useManagementAccess } from "@/features/message-center/management-access"
 import { FleetMessages } from "@/features/message-center/fleet-messages"
 import {
   primaryNavigation,
@@ -146,11 +147,12 @@ function getRouteBreadcrumbItems(pathname: string): AppBreadcrumbItem[] {
 }
 
 type StaffScopeProps = {
+  systemHref?: string
   organizationId: string
   setOrganizationId: (organizationId: string) => void
 }
 
-function useStaffScope({ organizationId, setOrganizationId }: StaffScopeProps) {
+function useStaffScope({ organizationId, setOrganizationId, systemHref }: StaffScopeProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const view = searchParams.get("view")
@@ -161,7 +163,7 @@ function useStaffScope({ organizationId, setOrganizationId }: StaffScopeProps) {
 
   function handleScopeChange(value: string) {
     if (value === "system") {
-      router.push("/system/permissions")
+      if (systemHref) router.push(systemHref)
       return
     }
     const query = new URLSearchParams(searchParams.toString())
@@ -193,7 +195,7 @@ function StaffScopeSelect(props: StaffScopeProps) {
         <SelectValue />
       </SelectTrigger>
       <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width)">
-        {mockSession.isSystemAdmin && <>
+        {props.systemHref && <>
           <SelectGroup><SelectItem value="system">Gofo-Express</SelectItem></SelectGroup>
           <SelectSeparator />
         </>}
@@ -230,7 +232,7 @@ function StaffScopeMenu(props: StaffScopeProps) {
           value={view === "dsp" ? selectedOrganizationId : "headquarters"}
           onValueChange={handleScopeChange}
         >
-          {mockSession.isSystemAdmin && <>
+          {props.systemHref && <>
             <DropdownMenuRadioItem value="system">Gofo-Express</DropdownMenuRadioItem>
             <DropdownMenuSeparator />
           </>}
@@ -249,6 +251,7 @@ function StaffScopeMenu(props: StaffScopeProps) {
 }
 
 export function AppHeader() {
+  const { systemHref } = useManagementAccess()
   const pathname = usePathname()
   const isSystemRoute = pathname.startsWith("/system/")
   const router = useRouter()
@@ -266,7 +269,7 @@ export function AppHeader() {
   const currentLocaleLabel = localeOptions.find((option) => option.value === locale)?.label ?? "中文"
   const workspaceValue = isSystemRoute ? "system" : organizationId
   const availableDspOrganizations = mockSession.organizations
-  const canSwitchWorkspace = mockSession.isSystemAdmin
+  const canSwitchWorkspace = systemHref
     ? availableDspOrganizations.length > 0
     : availableDspOrganizations.length > 1
 
@@ -280,8 +283,7 @@ export function AppHeader() {
   function handleWorkspaceChange(value: string) {
     if (value === workspaceValue) return
     if (value === "system") {
-      if (!mockSession.isSystemAdmin) return
-      router.push("/system/permissions")
+      if (systemHref) router.push(systemHref)
       return
     }
     const organization = availableDspOrganizations.find((item) => item.id === value)
@@ -374,7 +376,7 @@ export function AppHeader() {
         <div className="hidden items-center xl:flex">
           {pathname === "/team/staff" ? (
             <Suspense fallback={<span className="text-sm text-muted-foreground">总部视角</span>}>
-              <StaffScopeSelect organizationId={organizationId} setOrganizationId={setOrganizationId} />
+              <StaffScopeSelect systemHref={systemHref} organizationId={organizationId} setOrganizationId={setOrganizationId} />
             </Suspense>
           ) : canSwitchWorkspace ? (
             <Select value={workspaceValue} onValueChange={handleWorkspaceChange}>
@@ -387,7 +389,7 @@ export function AppHeader() {
                 align="start"
                 className="w-(--radix-select-trigger-width)"
               >
-                {mockSession.isSystemAdmin && <>
+                {systemHref && <>
                   <SelectGroup><SelectItem value="system">Gofo-Express</SelectItem></SelectGroup>
                   <SelectSeparator />
                 </>}
@@ -514,7 +516,7 @@ export function AppHeader() {
             <DropdownMenuGroup>
               {pathname === "/team/staff" ? (
                 <Suspense fallback={null}>
-                  <StaffScopeMenu organizationId={organizationId} setOrganizationId={setOrganizationId} />
+                  <StaffScopeMenu systemHref={systemHref} organizationId={organizationId} setOrganizationId={setOrganizationId} />
                 </Suspense>
               ) : canSwitchWorkspace ? (
                 <DropdownMenuSub>
@@ -527,7 +529,7 @@ export function AppHeader() {
                       value={workspaceValue}
                       onValueChange={handleWorkspaceChange}
                     >
-                      {mockSession.isSystemAdmin && <>
+                      {systemHref && <>
                         <DropdownMenuRadioItem value="system">Gofo-Express</DropdownMenuRadioItem>
                         <DropdownMenuSeparator />
                       </>}

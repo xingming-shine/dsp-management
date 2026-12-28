@@ -1,5 +1,5 @@
 import { roleCatalog } from "@/features/system-management/role-policy-data"
-import { systemMessageTranslations } from "./system-message-translations"
+import { defaultMetricNames, systemMessageTranslations } from "./system-message-translations"
 import type { MessageMetric, MessageSubject, SystemMessageRule, SystemVariableRange, UpstreamMessageKind } from "./demo-types"
 
 type Scene = {
@@ -219,6 +219,7 @@ export function upstreamRules(): SystemMessageRule[] {
         en: { title: en[0], body: en[1] },
         es: { title: es[0], body: es[1] },
       },
+      metricNames: defaultMetricNames(scene.metrics, scene.driverFields),
       referenceFrequency: referenceSchedules[key as UpstreamMessageKind].frequency,
       referenceTime: referenceSchedules[key as UpstreamMessageKind].time,
       variables: Object.keys(scene.sample ?? {}),

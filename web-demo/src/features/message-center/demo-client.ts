@@ -1,3 +1,4 @@
+import { DSP_APPLICATION } from "./message-applications"
 import type { DemoCatalog } from "./demo-types"
 import type { FeedbackQuery } from "./feedback"
 
@@ -11,11 +12,20 @@ function checkSession(response: Response) {
 }
 
 export async function downloadFeedback(query: FeedbackQuery, timeZone: string, userId?: string) {
-  const response = await fetch(MESSAGE_DEMO_URL, {
+  return downloadWorkbook(MESSAGE_DEMO_URL, { action: "export-feedback", query, timeZone, userId }, "X-Feedback-Count")
+}
+
+export function downloadAnnouncementReceipts(appCode: string, id: string, timeZone: string) {
+  return downloadWorkbook(MESSAGE_DEMO_URL + "?" + new URLSearchParams({ appCode }),
+    { action: "export-announcement-receipts", id, timeZone }, "X-Recipient-Count")
+}
+
+async function downloadWorkbook(url: string, body: Record<string, unknown>, countHeader: string) {
+  const response = await fetch(url, {
     method: "POST",
     signal: AbortSignal.timeout(60_000),
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "export-feedback", query, timeZone, userId }),
+    body: JSON.stringify(body),
   })
   checkSession(response)
   if (!response.ok) {
@@ -23,7 +33,7 @@ export async function downloadFeedback(query: FeedbackQuery, timeZone: string, u
     throw new Error(result?.error || "导出失败，请重试")
   }
   const name = response.headers.get("Content-Disposition")?.split("filename*=UTF-8''")[1]
-  const count = Number(response.headers.get("X-Feedback-Count"))
+  const count = Number(response.headers.get(countHeader))
   if (!name || !count) throw new Error("导出失败，请重试")
   const link = document.createElement("a")
   link.download = decodeURIComponent(name)
@@ -44,7 +54,7 @@ export function inboxLink(id: string) {
 }
 
 export async function demoRequest<T>(query: Record<string, string>, body?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`${MESSAGE_DEMO_URL}?${new URLSearchParams(query)}`, {
+  const response = await fetch(`${MESSAGE_DEMO_URL}?${new URLSearchParams({ appCode: DSP_APPLICATION, ...query })}`, {
     cache: "no-store",
     signal,
     ...(body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
@@ -55,8 +65,8 @@ export async function demoRequest<T>(query: Record<string, string>, body?: Recor
   return result as T
 }
 
-export async function runDemoAction<T = unknown>(body: Record<string, unknown>) {
-  const result = await demoRequest<T>({}, body)
+export async function runDemoAction<T = unknown>(body: Record<string, unknown>, appCode = DSP_APPLICATION) {
+  const result = await demoRequest<T>({ appCode }, body)
   window.dispatchEvent(new Event(MESSAGE_DEMO_UPDATED))
   return result
 }

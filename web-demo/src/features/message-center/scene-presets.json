@@ -1,0 +1,1406 @@
+{
+  "pickup-task": {
+    "web": "dashboard",
+    "app": "tasks",
+    "registration": {
+      "sourceSystem": "DMS",
+      "sceneCode": "PICKUP_TASK_ASSIGNED",
+      "sceneName": "车队有新的领件任务",
+      "variables": [],
+      "metrics": [
+        {
+          "code": "pickupCount",
+          "name": "应领件量",
+          "example": 240
+        },
+        {
+          "code": "deliveryDate",
+          "name": "派送日期",
+          "example": "2026-12-09"
+        },
+        {
+          "code": "routeCode",
+          "name": "路区",
+          "example": "JAM-12"
+        }
+      ],
+      "supportDriverDetail": false,
+      "driverMetrics": []
+    },
+    "request": {
+      "sourceSystem": "DMS",
+      "sceneCode": "PICKUP_TASK_ASSIGNED",
+      "eventId": "DSP001-EVT-001",
+      "occurredAt": "2026-12-09T07:00:00-05:00",
+      "organizationId": "DSP001",
+      "businessId": "TASK001",
+      "variables": [],
+      "metrics": [
+        {
+          "code": "pickupCount",
+          "value": 240
+        },
+        {
+          "code": "deliveryDate",
+          "value": "2026-12-09"
+        },
+        {
+          "code": "routeCode",
+          "value": "JAM-12"
+        }
+      ]
+    }
+  },
+  "problem-pending": {
+    "web": "tickets",
+    "app": "pending-problems",
+    "registration": {
+      "sourceSystem": "TICKET",
+      "sceneCode": "PROBLEM_PENDING",
+      "sceneName": "新的待举证/申诉的问题件",
+      "variables": [
+        {
+          "code": "waybillNo",
+          "name": "运单号",
+          "example": "GOFO123456"
+        },
+        {
+          "code": "remainingMinutes",
+          "name": "剩余时长",
+          "example": 960
+        },
+        {
+          "code": "problemType",
+          "name": "问题类型",
+          "example": "NO_ACCESS"
+        },
+        {
+          "code": "driverName",
+          "name": "司机",
+          "example": "Alex Rivera"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingCases",
+          "name": "待处理问题件合计",
+          "example": 23
+        },
+        {
+          "code": "earliestDeadlineAt",
+          "name": "最短剩余时效",
+          "example": "2026-12-09T20:00:00-05:00"
+        }
+      ],
+      "supportDriverDetail": false,
+      "driverMetrics": []
+    },
+    "request": {
+      "sourceSystem": "TICKET",
+      "sceneCode": "PROBLEM_PENDING",
+      "eventId": "DSP001-EVT-002",
+      "occurredAt": "2026-12-09T07:00:00-05:00",
+      "organizationId": "DSP001",
+      "businessId": "CASE101",
+      "variables": [
+        {
+          "code": "waybillNo",
+          "value": "GOFO123456"
+        },
+        {
+          "code": "remainingMinutes",
+          "value": 960
+        },
+        {
+          "code": "problemType",
+          "value": "NO_ACCESS"
+        },
+        {
+          "code": "driverName",
+          "value": "Alex Rivera"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingCases",
+          "value": 23
+        },
+        {
+          "code": "earliestDeadlineAt",
+          "value": "2026-12-09T20:00:00-05:00"
+        }
+      ]
+    }
+  },
+  "problem-due": {
+    "web": "ticket",
+    "app": "problem-case",
+    "registration": {
+      "sourceSystem": "TICKET",
+      "sceneCode": "PROBLEM_DUE_SOON",
+      "sceneName": "问题件超时提醒",
+      "variables": [
+        {
+          "code": "waybillNo",
+          "name": "运单号",
+          "example": "GOFO123456"
+        },
+        {
+          "code": "remainingMinutes",
+          "name": "剩余时长",
+          "example": 480
+        },
+        {
+          "code": "problemType",
+          "name": "问题类型",
+          "example": "NO_ACCESS"
+        },
+        {
+          "code": "driverName",
+          "name": "司机",
+          "example": "Alex Rivera"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingCases",
+          "name": "待处理问题件合计",
+          "example": 23
+        },
+        {
+          "code": "earliestDeadlineAt",
+          "name": "最短剩余时效",
+          "example": "2026-12-09T20:00:00-05:00"
+        }
+      ],
+      "supportDriverDetail": false,
+      "driverMetrics": []
+    },
+    "request": {
+      "sourceSystem": "TICKET",
+      "sceneCode": "PROBLEM_DUE_SOON",
+      "eventId": "DSP001-EVT-003",
+      "occurredAt": "2026-12-09T15:00:00-05:00",
+      "organizationId": "DSP001",
+      "businessId": "CASE101",
+      "variables": [
+        {
+          "code": "waybillNo",
+          "value": "GOFO123456"
+        },
+        {
+          "code": "remainingMinutes",
+          "value": 480
+        },
+        {
+          "code": "problemType",
+          "value": "NO_ACCESS"
+        },
+        {
+          "code": "driverName",
+          "value": "Alex Rivera"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingCases",
+          "value": 23
+        },
+        {
+          "code": "earliestDeadlineAt",
+          "value": "2026-12-09T20:00:00-05:00"
+        }
+      ]
+    }
+  },
+  "claim-supplement": {
+    "web": "claims",
+    "app": "claim-web",
+    "registration": {
+      "sourceSystem": "CLAIM",
+      "sceneCode": "CLAIM_SUPPLEMENT_REQUIRED",
+      "sceneName": "理赔申诉需补充材料",
+      "variables": [
+        {
+          "code": "appealNo",
+          "name": "申诉工单号",
+          "example": "AP20261209904"
+        }
+      ],
+      "metrics": [],
+      "supportDriverDetail": false,
+      "driverMetrics": []
+    },
+    "request": {
+      "sourceSystem": "CLAIM",
+      "sceneCode": "CLAIM_SUPPLEMENT_REQUIRED",
+      "eventId": "DSP001-EVT-004",
+      "occurredAt": "2026-12-09T08:00:00-05:00",
+      "organizationId": "DSP001",
+      "businessId": "CLAIM904",
+      "variables": [
+        {
+          "code": "appealNo",
+          "value": "AP20261209904"
+        }
+      ],
+      "metrics": []
+    }
+  },
+  "claim-due": {
+    "web": "claims",
+    "app": "claim-web",
+    "registration": {
+      "sourceSystem": "CLAIM",
+      "sceneCode": "CLAIM_SUPPLEMENT_DUE_SOON",
+      "sceneName": "理赔申诉超时提醒",
+      "variables": [
+        {
+          "code": "appealNo",
+          "name": "申诉工单号",
+          "example": "AP20261209904"
+        },
+        {
+          "code": "remainingMinutes",
+          "name": "剩余时长",
+          "example": 480
+        }
+      ],
+      "metrics": [],
+      "supportDriverDetail": false,
+      "driverMetrics": []
+    },
+    "request": {
+      "sourceSystem": "CLAIM",
+      "sceneCode": "CLAIM_SUPPLEMENT_DUE_SOON",
+      "eventId": "DSP001-EVT-005",
+      "occurredAt": "2026-12-09T14:00:00-05:00",
+      "organizationId": "DSP001",
+      "businessId": "CLAIM904",
+      "variables": [
+        {
+          "code": "appealNo",
+          "value": "AP20261209904"
+        },
+        {
+          "code": "remainingMinutes",
+          "value": 480
+        }
+      ],
+      "metrics": []
+    }
+  },
+  "driver-registration": {
+    "web": "drivers",
+    "app": "driver-review",
+    "registration": {
+      "sourceSystem": "DRIVER",
+      "sceneCode": "DRIVER_REGISTRATION_PENDING",
+      "sceneName": "司机注册申请",
+      "variables": [
+        {
+          "code": "driverName",
+          "name": "司机",
+          "example": "Jordan Lee"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingDrivers",
+          "name": "待审核司机合计",
+          "example": 3
+        }
+      ],
+      "supportDriverDetail": false,
+      "driverMetrics": []
+    },
+    "request": {
+      "sourceSystem": "DRIVER",
+      "sceneCode": "DRIVER_REGISTRATION_PENDING",
+      "eventId": "DSP001-EVT-006",
+      "occurredAt": "2026-12-09T09:00:00-05:00",
+      "organizationId": "DSP001",
+      "businessId": "APP100",
+      "variables": [
+        {
+          "code": "driverName",
+          "value": "Jordan Lee"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingDrivers",
+          "value": 3
+        }
+      ]
+    }
+  },
+  "driver-update": {
+    "web": "drivers",
+    "app": "driver-review",
+    "registration": {
+      "sourceSystem": "DRIVER",
+      "sceneCode": "DRIVER_PROFILE_CHANGE_PENDING",
+      "sceneName": "司机资料变更申请",
+      "variables": [
+        {
+          "code": "driverName",
+          "name": "司机",
+          "example": "Avery Chen"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingDrivers",
+          "name": "待审核司机合计",
+          "example": 3
+        }
+      ],
+      "supportDriverDetail": false,
+      "driverMetrics": []
+    },
+    "request": {
+      "sourceSystem": "DRIVER",
+      "sceneCode": "DRIVER_PROFILE_CHANGE_PENDING",
+      "eventId": "DSP001-EVT-007",
+      "occurredAt": "2026-12-09T09:01:00-05:00",
+      "organizationId": "DSP001",
+      "businessId": "APP101",
+      "variables": [
+        {
+          "code": "driverName",
+          "value": "Avery Chen"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingDrivers",
+          "value": 3
+        }
+      ]
+    }
+  },
+  "withdrawal-enable": {
+    "web": "withdrawals",
+    "app": "withdrawal-web",
+    "registration": {
+      "sourceSystem": "DRIVER",
+      "sceneCode": "DRIVER_WITHDRAWAL_ENABLE_PENDING",
+      "sceneName": "司机提现模式开通申请",
+      "variables": [
+        {
+          "code": "driverName",
+          "name": "司机",
+          "example": "Robin Lin"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingDrivers",
+          "name": "待审核司机合计",
+          "example": 3
+        }
+      ],
+      "supportDriverDetail": false,
+      "driverMetrics": []
+    },
+    "request": {
+      "sourceSystem": "DRIVER",
+      "sceneCode": "DRIVER_WITHDRAWAL_ENABLE_PENDING",
+      "eventId": "DSP001-EVT-008",
+      "occurredAt": "2026-12-09T09:02:00-05:00",
+      "organizationId": "DSP001",
+      "businessId": "APP102",
+      "variables": [
+        {
+          "code": "driverName",
+          "value": "Robin Lin"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingDrivers",
+          "value": 3
+        }
+      ]
+    }
+  },
+  "withdrawal-disable": {
+    "web": "withdrawals",
+    "app": "withdrawal-web",
+    "registration": {
+      "sourceSystem": "DRIVER",
+      "sceneCode": "DRIVER_WITHDRAWAL_DISABLE_PENDING",
+      "sceneName": "司机提现模式关闭申请",
+      "variables": [
+        {
+          "code": "driverName",
+          "name": "司机",
+          "example": "Drew Park"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingDrivers",
+          "name": "待审核司机合计",
+          "example": 3
+        }
+      ],
+      "supportDriverDetail": false,
+      "driverMetrics": []
+    },
+    "request": {
+      "sourceSystem": "DRIVER",
+      "sceneCode": "DRIVER_WITHDRAWAL_DISABLE_PENDING",
+      "eventId": "DSP001-EVT-009",
+      "occurredAt": "2026-12-09T09:03:00-05:00",
+      "organizationId": "DSP001",
+      "businessId": "APP103",
+      "variables": [
+        {
+          "code": "driverName",
+          "value": "Drew Park"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pendingDrivers",
+          "value": 3
+        }
+      ]
+    }
+  },
+  "pod-alert": {
+    "web": "pod",
+    "app": "live-pod",
+    "registration": {
+      "sourceSystem": "DMS",
+      "sceneCode": "POD_NONCOMPLIANCE_ALERT",
+      "sceneName": "POD不合规提醒",
+      "variables": [
+        {
+          "code": "podInvalid",
+          "name": "异常量",
+          "example": 7
+        }
+      ],
+      "metrics": [],
+      "supportDriverDetail": true,
+      "driverMetrics": [
+        {
+          "code": "podInvalid",
+          "name": "POD不合规量",
+          "example": 4
+        }
+      ]
+    },
+    "request": {
+      "sourceSystem": "DMS",
+      "sceneCode": "POD_NONCOMPLIANCE_ALERT",
+      "eventId": "DSP001-EVT-010",
+      "occurredAt": "2026-12-09T16:00:00-05:00",
+      "organizationId": "DSP001",
+      "businessId": "POD1209-16",
+      "variables": [
+        {
+          "code": "podInvalid",
+          "value": 7
+        }
+      ],
+      "metrics": [],
+      "drivers": [
+        {
+          "driverId": "driver-a",
+          "driverName": "Alex Rivera",
+          "metrics": [
+            {
+              "code": "podInvalid",
+              "value": 4
+            }
+          ]
+        },
+        {
+          "driverId": "driver-b",
+          "driverName": "Jordan Lee",
+          "metrics": [
+            {
+              "code": "podInvalid",
+              "value": 3
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "delivery-exception": {
+    "web": "dashboard",
+    "app": "live-exception",
+    "registration": {
+      "sourceSystem": "DMS",
+      "sceneCode": "DELIVERY_EXCEPTION_ALERT",
+      "sceneName": "派送异常提醒",
+      "variables": [
+        {
+          "code": "exceptionCount",
+          "name": "异常量",
+          "example": 13
+        }
+      ],
+      "metrics": [
+        {
+          "code": "refused",
+          "name": "收件人拒收",
+          "example": 3
+        },
+        {
+          "code": "undeliverable",
+          "name": "无法投递",
+          "example": 3
+        },
+        {
+          "code": "badAddress",
+          "name": "地址错误/不详",
+          "example": 2
+        },
+        {
+          "code": "noAccess",
+          "name": "无法进入",
+          "example": 3
+        },
+        {
+          "code": "businessClosed",
+          "name": "商业地址关门",
+          "example": 2
+        }
+      ],
+      "supportDriverDetail": true,
+      "driverMetrics": [
+        {
+          "code": "exceptionCount",
+          "name": "派送异常量",
+          "example": 5
+        },
+        {
+          "code": "refused",
+          "name": "收件人拒收",
+          "example": 2
+        },
+        {
+          "code": "undeliverable",
+          "name": "无法投递",
+          "example": 1
+        },
+        {
+          "code": "badAddress",
+          "name": "地址错误/不详",
+          "example": 1
+        },
+        {
+          "code": "noAccess",
+          "name": "无法进入",
+          "example": 1
+        },
+        {
+          "code": "businessClosed",
+          "name": "商业地址关门",
+          "example": 0
+        }
+      ]
+    },
+    "request": {
+      "sourceSystem": "DMS",
+      "sceneCode": "DELIVERY_EXCEPTION_ALERT",
+      "eventId": "DSP001-EVT-011",
+      "occurredAt": "2026-12-09T16:00:00-05:00",
+      "organizationId": "DSP001",
+      "businessId": "EX1209-16",
+      "variables": [
+        {
+          "code": "exceptionCount",
+          "value": 13
+        }
+      ],
+      "metrics": [
+        {
+          "code": "refused",
+          "value": 3
+        },
+        {
+          "code": "undeliverable",
+          "value": 3
+        },
+        {
+          "code": "badAddress",
+          "value": 2
+        },
+        {
+          "code": "noAccess",
+          "value": 3
+        },
+        {
+          "code": "businessClosed",
+          "value": 2
+        }
+      ],
+      "drivers": [
+        {
+          "driverId": "driver-a",
+          "driverName": "Alex Rivera",
+          "metrics": [
+            {
+              "code": "exceptionCount",
+              "value": 5
+            },
+            {
+              "code": "refused",
+              "value": 2
+            },
+            {
+              "code": "undeliverable",
+              "value": 1
+            },
+            {
+              "code": "badAddress",
+              "value": 1
+            },
+            {
+              "code": "noAccess",
+              "value": 1
+            },
+            {
+              "code": "businessClosed",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "driverId": "driver-b",
+          "driverName": "Jordan Lee",
+          "metrics": [
+            {
+              "code": "exceptionCount",
+              "value": 8
+            },
+            {
+              "code": "refused",
+              "value": 1
+            },
+            {
+              "code": "undeliverable",
+              "value": 2
+            },
+            {
+              "code": "badAddress",
+              "value": 1
+            },
+            {
+              "code": "noAccess",
+              "value": 2
+            },
+            {
+              "code": "businessClosed",
+              "value": 2
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "daily-report": {
+    "web": "reports",
+    "app": "data",
+    "registration": {
+      "sourceSystem": "BI",
+      "sceneCode": "FLEET_DAILY_REPORT",
+      "sceneName": "日度车队运营数据",
+      "variables": [
+        {
+          "code": "period",
+          "name": "统计周期",
+          "example": "12/08/2026"
+        },
+        {
+          "code": "updatedAt",
+          "name": "更新时间",
+          "example": "2026-12-09T22:00:00+08:00"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pickedUp",
+          "name": "领件量",
+          "example": 500
+        },
+        {
+          "code": "delivered",
+          "name": "妥投量",
+          "example": 471
+        },
+        {
+          "code": "pickupRate",
+          "name": "当日领件率",
+          "example": 96
+        },
+        {
+          "code": "delivery2400Rate",
+          "name": "2400妥投率",
+          "example": 94.2
+        },
+        {
+          "code": "delivery4800Rate",
+          "name": "4800妥投率",
+          "example": 96.2
+        },
+        {
+          "code": "closed72hRate",
+          "name": "72H完结率",
+          "example": 98
+        },
+        {
+          "code": "trackingGapRate",
+          "name": "DSP断更率",
+          "example": 1
+        },
+        {
+          "code": "falseDeliveryRate",
+          "name": "虚假签收率",
+          "example": 0.2
+        },
+        {
+          "code": "suspectedLost",
+          "name": "DSP疑似丢失数",
+          "example": 2
+        }
+      ],
+      "supportDriverDetail": true,
+      "driverMetrics": [
+        {
+          "code": "pickedUp",
+          "name": "领件量",
+          "example": 240
+        },
+        {
+          "code": "delivered",
+          "name": "妥投量",
+          "example": 226
+        },
+        {
+          "code": "pickupRate",
+          "name": "当日领件率",
+          "example": 95.0
+        },
+        {
+          "code": "delivery2400Rate",
+          "name": "2400妥投率",
+          "example": 93.8
+        },
+        {
+          "code": "delivery4800Rate",
+          "name": "4800妥投率",
+          "example": 95.8
+        },
+        {
+          "code": "closed72hRate",
+          "name": "72H完结率",
+          "example": 98.0
+        },
+        {
+          "code": "trackingGapRate",
+          "name": "DSP断更率",
+          "example": 1.2
+        },
+        {
+          "code": "falseDeliveryRate",
+          "name": "虚假签收率",
+          "example": 0.2
+        },
+        {
+          "code": "suspectedLost",
+          "name": "DSP疑似丢失数",
+          "example": 1
+        }
+      ]
+    },
+    "request": {
+      "sourceSystem": "BI",
+      "sceneCode": "FLEET_DAILY_REPORT",
+      "eventId": "DSP001-EVT-012",
+      "occurredAt": "2026-12-09T22:00:00+08:00",
+      "organizationId": "DSP001",
+      "businessId": "DAY1208",
+      "variables": [
+        {
+          "code": "period",
+          "value": "12/08/2026"
+        },
+        {
+          "code": "updatedAt",
+          "value": "2026-12-09T22:00:00+08:00"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "pickedUp",
+          "value": 500
+        },
+        {
+          "code": "delivered",
+          "value": 471
+        },
+        {
+          "code": "pickupRate",
+          "value": 96
+        },
+        {
+          "code": "delivery2400Rate",
+          "value": 94.2
+        },
+        {
+          "code": "delivery4800Rate",
+          "value": 96.2
+        },
+        {
+          "code": "closed72hRate",
+          "value": 98
+        },
+        {
+          "code": "trackingGapRate",
+          "value": 1
+        },
+        {
+          "code": "falseDeliveryRate",
+          "value": 0.2
+        },
+        {
+          "code": "suspectedLost",
+          "value": 2
+        }
+      ],
+      "drivers": [
+        {
+          "driverId": "driver-a",
+          "driverName": "Alex Rivera",
+          "metrics": [
+            {
+              "code": "pickedUp",
+              "value": 240
+            },
+            {
+              "code": "delivered",
+              "value": 226
+            },
+            {
+              "code": "pickupRate",
+              "value": 95.0
+            },
+            {
+              "code": "delivery2400Rate",
+              "value": 93.8
+            },
+            {
+              "code": "delivery4800Rate",
+              "value": 95.8
+            },
+            {
+              "code": "closed72hRate",
+              "value": 98.0
+            },
+            {
+              "code": "trackingGapRate",
+              "value": 1.2
+            },
+            {
+              "code": "falseDeliveryRate",
+              "value": 0.2
+            },
+            {
+              "code": "suspectedLost",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "driverId": "driver-b",
+          "driverName": "Jordan Lee",
+          "metrics": [
+            {
+              "code": "pickedUp",
+              "value": 260
+            },
+            {
+              "code": "delivered",
+              "value": 245
+            },
+            {
+              "code": "pickupRate",
+              "value": 97
+            },
+            {
+              "code": "delivery2400Rate",
+              "value": 94.6
+            },
+            {
+              "code": "delivery4800Rate",
+              "value": 96.6
+            },
+            {
+              "code": "closed72hRate",
+              "value": 98
+            },
+            {
+              "code": "trackingGapRate",
+              "value": 0.8
+            },
+            {
+              "code": "falseDeliveryRate",
+              "value": 0.2
+            },
+            {
+              "code": "suspectedLost",
+              "value": 1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "weekly-report": {
+    "web": "reports",
+    "app": "data",
+    "registration": {
+      "sourceSystem": "BI",
+      "sceneCode": "FLEET_WEEKLY_REPORT",
+      "sceneName": "周度车队运营数据",
+      "variables": [
+        {
+          "code": "period",
+          "name": "统计周期",
+          "example": "W49（11/30/2026 – 12/06/2026）"
+        },
+        {
+          "code": "updatedAt",
+          "name": "更新时间",
+          "example": "2026-12-10T00:00:00+08:00"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "score",
+          "name": "总分",
+          "example": 91.6
+        },
+        {
+          "code": "rank",
+          "name": "站点内排名",
+          "example": "4/12"
+        },
+        {
+          "code": "delivery2400Rate",
+          "name": "2400妥投率",
+          "example": 94.6
+        },
+        {
+          "code": "delivery4800Rate",
+          "name": "4800妥投率",
+          "example": 97.2
+        },
+        {
+          "code": "trackingGapRate",
+          "name": "DSP断更率",
+          "example": 0.8
+        },
+        {
+          "code": "falseDeliveryRate",
+          "name": "虚假签收率",
+          "example": 0.1
+        },
+        {
+          "code": "validComplaintRate",
+          "name": "有效客诉率",
+          "example": 0.4
+        },
+        {
+          "code": "highScoreDriverRate",
+          "name": "高分司机占比",
+          "example": 76
+        },
+        {
+          "code": "attendance345Rate",
+          "name": "3/4/5星司机出勤率",
+          "example": 93
+        }
+      ],
+      "supportDriverDetail": false,
+      "driverMetrics": []
+    },
+    "request": {
+      "sourceSystem": "BI",
+      "sceneCode": "FLEET_WEEKLY_REPORT",
+      "eventId": "DSP001-EVT-013",
+      "occurredAt": "2026-12-10T00:00:00+08:00",
+      "organizationId": "DSP001",
+      "businessId": "WEEK49",
+      "variables": [
+        {
+          "code": "period",
+          "value": "W49（11/30/2026 – 12/06/2026）"
+        },
+        {
+          "code": "updatedAt",
+          "value": "2026-12-10T00:00:00+08:00"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "score",
+          "value": 91.6
+        },
+        {
+          "code": "rank",
+          "value": "4/12"
+        },
+        {
+          "code": "delivery2400Rate",
+          "value": 94.6
+        },
+        {
+          "code": "delivery4800Rate",
+          "value": 97.2
+        },
+        {
+          "code": "trackingGapRate",
+          "value": 0.8
+        },
+        {
+          "code": "falseDeliveryRate",
+          "value": 0.1
+        },
+        {
+          "code": "validComplaintRate",
+          "value": 0.4
+        },
+        {
+          "code": "highScoreDriverRate",
+          "value": 76
+        },
+        {
+          "code": "attendance345Rate",
+          "value": 93
+        }
+      ]
+    }
+  },
+  "monthly-report": {
+    "web": "reports",
+    "app": "data",
+    "registration": {
+      "sourceSystem": "BI",
+      "sceneCode": "FLEET_MONTHLY_REPORT",
+      "sceneName": "月度车队运营数据",
+      "variables": [
+        {
+          "code": "period",
+          "name": "统计周期",
+          "example": "11/2026"
+        },
+        {
+          "code": "updatedAt",
+          "name": "更新时间",
+          "example": "2026-12-08T00:00:00+08:00"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "score",
+          "name": "总分",
+          "example": 92.8
+        },
+        {
+          "code": "rank",
+          "name": "站点内排名",
+          "example": "3/12"
+        },
+        {
+          "code": "delivery2400Rate",
+          "name": "2400妥投率",
+          "example": 94.6
+        },
+        {
+          "code": "delivery4800Rate",
+          "name": "4800妥投率",
+          "example": 97.2
+        },
+        {
+          "code": "trackingGapRate",
+          "name": "DSP断更率",
+          "example": 0.8
+        },
+        {
+          "code": "falseDeliveryRate",
+          "name": "虚假签收率",
+          "example": 0.1
+        },
+        {
+          "code": "validComplaintRate",
+          "name": "有效客诉率",
+          "example": 0.4
+        },
+        {
+          "code": "highScoreDriverRate",
+          "name": "高分司机占比",
+          "example": 76
+        },
+        {
+          "code": "attendance345Rate",
+          "name": "3/4/5星司机出勤率",
+          "example": 93
+        }
+      ],
+      "supportDriverDetail": false,
+      "driverMetrics": []
+    },
+    "request": {
+      "sourceSystem": "BI",
+      "sceneCode": "FLEET_MONTHLY_REPORT",
+      "eventId": "DSP001-EVT-014",
+      "occurredAt": "2026-12-08T00:00:00+08:00",
+      "organizationId": "DSP001",
+      "businessId": "MONTH11",
+      "variables": [
+        {
+          "code": "period",
+          "value": "11/2026"
+        },
+        {
+          "code": "updatedAt",
+          "value": "2026-12-08T00:00:00+08:00"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "score",
+          "value": 92.8
+        },
+        {
+          "code": "rank",
+          "value": "3/12"
+        },
+        {
+          "code": "delivery2400Rate",
+          "value": 94.6
+        },
+        {
+          "code": "delivery4800Rate",
+          "value": 97.2
+        },
+        {
+          "code": "trackingGapRate",
+          "value": 0.8
+        },
+        {
+          "code": "falseDeliveryRate",
+          "value": 0.1
+        },
+        {
+          "code": "validComplaintRate",
+          "value": 0.4
+        },
+        {
+          "code": "highScoreDriverRate",
+          "value": 76
+        },
+        {
+          "code": "attendance345Rate",
+          "value": 93
+        }
+      ]
+    }
+  },
+  "monthly-drivers": {
+    "web": "reports",
+    "app": "data",
+    "registration": {
+      "sourceSystem": "BI",
+      "sceneCode": "DRIVER_MONTHLY_PERFORMANCE",
+      "sceneName": "月度司机表现数据",
+      "variables": [
+        {
+          "code": "period",
+          "name": "统计周期",
+          "example": "11/2026"
+        },
+        {
+          "code": "updatedAt",
+          "name": "更新时间",
+          "example": "2026-12-06T00:00:00+08:00"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "dispatchDrivers",
+          "name": "派件司机人数",
+          "example": 20
+        },
+        {
+          "code": "activeDrivers",
+          "name": "活跃司机人数",
+          "example": 18
+        },
+        {
+          "code": "meanStars",
+          "name": "派件司机平均星级",
+          "example": 4.5
+        },
+        {
+          "code": "meanScore",
+          "name": "派件司机平均分数",
+          "example": 89
+        }
+      ],
+      "supportDriverDetail": true,
+      "driverMetrics": [
+        {
+          "code": "stars",
+          "name": "星级",
+          "example": 4
+        },
+        {
+          "code": "score",
+          "name": "得分",
+          "example": 88
+        },
+        {
+          "code": "redLineCount",
+          "name": "红线行为量",
+          "example": 0
+        },
+        {
+          "code": "pickedUp",
+          "name": "领件量",
+          "example": 420
+        },
+        {
+          "code": "delivered",
+          "name": "妥投量",
+          "example": 405
+        },
+        {
+          "code": "complaints",
+          "name": "司机客诉量",
+          "example": 1
+        },
+        {
+          "code": "trackingGaps",
+          "name": "司机断更量",
+          "example": 0
+        }
+      ]
+    },
+    "request": {
+      "sourceSystem": "BI",
+      "sceneCode": "DRIVER_MONTHLY_PERFORMANCE",
+      "eventId": "DSP001-EVT-015",
+      "occurredAt": "2026-12-06T00:00:00+08:00",
+      "organizationId": "DSP001",
+      "businessId": "DRIVERS11",
+      "variables": [
+        {
+          "code": "period",
+          "value": "11/2026"
+        },
+        {
+          "code": "updatedAt",
+          "value": "2026-12-06T00:00:00+08:00"
+        }
+      ],
+      "metrics": [
+        {
+          "code": "dispatchDrivers",
+          "value": 20
+        },
+        {
+          "code": "activeDrivers",
+          "value": 18
+        },
+        {
+          "code": "meanStars",
+          "value": 4.5
+        },
+        {
+          "code": "meanScore",
+          "value": 89
+        }
+      ],
+      "drivers": [
+        {
+          "driverId": "driver-a",
+          "driverName": "Alex Rivera",
+          "metrics": [
+            {
+              "code": "stars",
+              "value": 4
+            },
+            {
+              "code": "score",
+              "value": 88
+            },
+            {
+              "code": "redLineCount",
+              "value": 0
+            },
+            {
+              "code": "pickedUp",
+              "value": 420
+            },
+            {
+              "code": "delivered",
+              "value": 405
+            },
+            {
+              "code": "complaints",
+              "value": 1
+            },
+            {
+              "code": "trackingGaps",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "driverId": "driver-b",
+          "driverName": "Jordan Lee",
+          "metrics": [
+            {
+              "code": "stars",
+              "value": 5
+            },
+            {
+              "code": "score",
+              "value": 90
+            },
+            {
+              "code": "redLineCount",
+              "value": 0
+            },
+            {
+              "code": "pickedUp",
+              "value": 460
+            },
+            {
+              "code": "delivered",
+              "value": 448
+            },
+            {
+              "code": "complaints",
+              "value": 0
+            },
+            {
+              "code": "trackingGaps",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

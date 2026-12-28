@@ -48,8 +48,7 @@ export const permissionCatalog: Record<PermissionPlatform, PermissionNode[]> = {
   app: buildCatalog("app"),
 }
 
-// The supplied workbook does not specify permission dependencies.
-const dependencies: Record<string, string[]> = {}
+const dependencies: Record<string, string[]> = { "system.feedback.export": ["system.feedback.read"] }
 
 export function selectableCodes(nodes: PermissionNode[]): string[] {
   return nodes.flatMap((node) => node.disabled ? [] : [...(node.code ? [node.code] : []), ...selectableCodes(node.children ?? [])])
@@ -147,7 +146,7 @@ function PermissionTreeNode({ node, platform, grants, onChange, depth = 0 }: {
     <Collapsible open={open} onOpenChange={setOpen}>
       <div className={cn("flex min-w-0 items-start gap-2 py-2.5 pr-2", depth === 0 && "bg-muted/30")}>
         {hasChildren ? <CollapsibleTrigger asChild><Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={`${open ? "收起" : "展开"}${node.label}`}><ChevronRightIcon className={cn("transition-transform", open && "rotate-90")} /></Button></CollapsibleTrigger> : <span className="size-7 shrink-0" aria-hidden="true" />}
-        <Checkbox id={inputId} className="mt-1.5" checked={node.disabled ? false : checked} disabled={node.disabled || !codes.length} onCheckedChange={() => onChange(codes, selected !== codes.length)} aria-label={`${node.label}${hasChildren ? "全部权限" : "权限"}`} />
+        <Checkbox id={inputId} className="mt-1.5" checked={node.disabled ? false : checked} disabled={node.disabled || !codes.length} onCheckedChange={() => onChange(codes, selected !== codes.length)} aria-label={`${node.label}${hasChildren && !node.code ? "全部权限" : "权限"}`} />
         <div className="min-w-0 flex-1"><label htmlFor={inputId} className={cn("block text-sm leading-5", node.disabled ? "text-muted-foreground" : "cursor-pointer", hasChildren && "font-medium")}>{node.label}</label><p className="break-all text-xs leading-5 text-muted-foreground">{node.note ?? label}</p></div>
         {node.disabled && <Badge size="sm" variant="secondary">待开放</Badge>}
       </div>

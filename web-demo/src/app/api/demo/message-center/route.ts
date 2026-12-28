@@ -1,7 +1,9 @@
+import { DSP_APPLICATION, messageApplications } from "@/features/message-center/message-applications"
 import { hasAdminAccess } from "@/features/message-center/admin-session"
-import { ANNOUNCEMENT_BODY_MAX_LENGTH, ANNOUNCEMENT_IMAGE_MAX_BYTES, ANNOUNCEMENT_TITLE_MAX_LENGTH, MESSAGE_DEMO_ENABLED, SYSTEM_MESSAGE_BODY_MAX_LENGTH, SYSTEM_MESSAGE_TITLE_MAX_LENGTH, announcementFormat, announcementLocales, systemDemoKinds, type AnnouncementAudience, type AnnouncementContent, type AnnouncementDocument, type AnnouncementMark, type AnnouncementNode, type AnnouncementTranslations, type AnnouncementVersion, type DemoInboxScope } from "@/features/message-center/demo-types"
+import { ANNOUNCEMENT_IMAGE_MAX_BYTES, MESSAGE_BODY_MAX_LENGTH, MESSAGE_DEMO_ENABLED, MESSAGE_TITLE_MAX_LENGTH, announcementFormat, announcementLocales, type SystemMessageKind, type AnnouncementAudience, type AnnouncementContent, type AnnouncementDocument, type AnnouncementMark, type AnnouncementNode, type AnnouncementTranslations, type AnnouncementVersion, type DemoInboxScope } from "@/features/message-center/demo-types"
 import { announcementLanguageLabels, announcementLink, isAnnouncementTextColor, summarizeAnnouncement, trimAnnouncementDocument } from "@/features/message-center/announcement-content"
 import {
+  registerPhoneLanguage, fleetAccess, managementAccess, withManagementApplication, roleSnapshot, saveRoleSnapshot, resetFeedbackDemo,
   recentAnnouncementDrafts,
   deleteAnnouncementDraft,
   demoCatalog,
@@ -9,7 +11,7 @@ import {
   demoHistory,
   demoInbox,
   demoManualMessages,
-  demoMessageSettings,
+  messagePreviewSettings,
   demoMessageSubjects,
   isSystemMessageKind,
   markInboxRead,
@@ -35,6 +37,7 @@ import {
   withMessageStore,
 } from "@/features/message-center/demo-service"
 import { mockSession } from "@/mocks/session"
+import { exportAnnouncementReceipts } from "@/features/message-center/announcement-export"
 import { exportFeedback } from "@/features/message-center/feedback-export"
 
 const allowedOrigins = new Set([
@@ -71,8 +74,8 @@ function authorizeDemo(request: Request) {
 }
 
 async function authorizeManagement() {
-  if (!mockSession.isSystemAdmin) throw new MessageDemoError("请使用总部超级管理员身份。", 403)
-  if (!(await hasAdminAccess())) throw new MessageDemoError("请登录消息中心管理。", 401)
+  if (!mockSession.systemRoleIds.length) throw new MessageDemoError("当前账号没有系统管理工作空间。", 403)
+  if (!(await hasAdminAccess())) throw new MessageDemoError("请登录系统管理。", 401)
 }
 
 async function reply(request: Request, managed: boolean, operation: () => unknown) {
@@ -111,32 +114,75 @@ export function OPTIONS(request: Request) {
   return new Response(null, { status: 204, headers: headersFor(request) })
 }
 
+function requireAccess(allowed: boolean) {
+  if (!allowed) throw new MessageDemoError("当前角色无权执行此操作。", 403)
+}
+
+function applicationCode(query: URLSearchParams, management: boolean) {
+  const codes = query.getAll("appCode")
+  if (codes.length > 1) throw new MessageDemoError("应用编码重复。")
+  // Old single-application clients only ever addressed DSP.
+  if (!codes.length && (!management || messageApplications.length === 1)) return DSP_APPLICATION
+  const code = field(codes[0], "应用编码")
+  if (!management) requireAccess(code === DSP_APPLICATION)
+  return code
+}
+
 export function GET(request: Request) {
   const query = new URL(request.url).searchParams
   const view = query.get("view")
-  const publicView = ["catalog", "inbox", "system-detail", "assessment"].includes(view ?? "")
+  const platform = query.get("platform") === "app" ? "app" : "web"
+  const publicView = ["access", "management-access", "catalog", "inbox", "system-detail", "assessment"].includes(view ?? "")
   return reply(request, !publicView, () => {
+    if (!publicView && view !== "role-policies" && view !== "feedback") {
+      return withManagementApplication(applicationCode(query, true), access => {
+        switch (view) {
+          case "management-catalog":
+            return demoCatalog()
+          case "history":
+            requireAccess(access.system)
+            return demoHistory().filter(message => isSystemMessageKind(message.kind) || (access.manual && message.kind === "announcement"))
+          case "settings":
+            requireAccess(access.system)
+            return messagePreviewSettings()
+          case "subjects": {
+            requireAccess(access.subjects || access.system || access.manual)
+            const subjects = demoMessageSubjects()
+            if (access.subjects) return subjects
+            return subjects.map(subject => ({ ...subject, rules: [], manualDraftCount: 0 }))
+          }
+          case "announcements":
+            requireAccess(access.manual)
+            return recentAnnouncementDrafts()
+          case "manual-messages":
+            requireAccess(access.manual)
+            return demoManualMessages()
+          default:
+            throw new MessageDemoError("请选择演示数据视图。")
+        }
+      })
+    }
+    applicationCode(query, false)
+    const access = managementAccess()
     switch (view) {
+      case "access":
+        return fleetAccess(platform, field(query.get("organizationId"), "车队"), query.get("accountId") ?? undefined)
+      case "management-access":
+        return access
+      case "role-policies":
+        requireAccess(access.permissions)
+        return roleSnapshot()
       case "catalog":
         return demoCatalog()
-      case "history":
-        return demoHistory()
-      case "settings":
-        return demoMessageSettings()
-      case "subjects":
-        return demoMessageSubjects()
-      case "announcements":
-        return recentAnnouncementDrafts()
-      case "manual-messages":
-        return demoManualMessages()
       case "feedback": {
+        requireAccess(access.feedback)
         const organizationId = query.get("organizationId") ?? undefined
         return demoFeedback(organizationId, query.get("accountId") ?? undefined)
       }
       case "inbox":
-        return demoInbox(scopeFor(query.get("viewer"), query.get("organizationId"), query.get("driverId"), query.get("accountId")))
+        return demoInbox(scopeFor(query.get("viewer"), query.get("organizationId"), query.get("driverId"), query.get("accountId")), query.get("deviceId"), platform)
       case "system-detail":
-        return systemMessageDetails(field(query.get("organizationId"), "车队"), field(query.get("messageId"), "消息"), query.get("level"), query.get("accountId") ?? undefined)
+        return systemMessageDetails(field(query.get("organizationId"), "车队"), field(query.get("messageId"), "消息"), query.get("level"), query.get("accountId") ?? undefined, platform)
       case "assessment": {
         const includeDrivers = query.get("level") === "drivers"
         const assessment = openAssessment(field(query.get("organizationId"), "车队"), field(query.get("messageId"), "消息"), includeDrivers)
@@ -256,13 +302,13 @@ function readAnnouncementDocument(value: unknown): AnnouncementDocument {
 function readAnnouncementVersion(input: Record<string, unknown>, partial = false, prefix = ""): AnnouncementVersion {
   const text = (value: unknown, label: string, limit: number) =>
     partial && (value == null || (typeof value === "string" && !value.trim())) ? "" : field(value, prefix + label, limit)
-  const title = text(input.title, "消息标题", ANNOUNCEMENT_TITLE_MAX_LENGTH)
+  const title = text(input.title, "消息标题", MESSAGE_TITLE_MAX_LENGTH)
   if (input.richText !== undefined) {
     const richText = trimAnnouncementDocument(readAnnouncementDocument(input.richText))
     const { body, format } = summarizeAnnouncement(richText)
     if (!format && !partial) throw new MessageDemoError(`请填写${prefix}消息内容或插入图片。`)
-    if (body.length > ANNOUNCEMENT_BODY_MAX_LENGTH) {
-      throw new MessageDemoError(`${prefix}消息内容最多允许 ${ANNOUNCEMENT_BODY_MAX_LENGTH} 个字符。`)
+    if (body.length > MESSAGE_BODY_MAX_LENGTH) {
+      throw new MessageDemoError(`${prefix}消息内容最多允许 ${MESSAGE_BODY_MAX_LENGTH} 个字符。`)
     }
     return { title, body, format, richText, image: undefined }
   }
@@ -273,7 +319,7 @@ function readAnnouncementVersion(input: Record<string, unknown>, partial = false
   const format = announcementFormat({ format: requestedFormat, image: typeof input.image === "string" ? input.image : undefined, body: typeof input.body === "string" ? input.body.trim() : "" })
   const image = format !== "text" ? announcementImage(input.image) : undefined
   if (format !== "text" && !image) throw new MessageDemoError("请上传消息配图。")
-  return { title, body: format === "image" ? "" : text(input.body, "消息内容", ANNOUNCEMENT_BODY_MAX_LENGTH), image, format, richText: undefined }
+  return { title, body: format === "image" ? "" : text(input.body, "消息内容", MESSAGE_BODY_MAX_LENGTH), image, format, richText: undefined }
 }
 
 function announcementContent(input: Record<string, unknown>, draft = false): AnnouncementContent {
@@ -314,7 +360,9 @@ function announcementFields(input: Record<string, unknown>, draft = false): Anno
 function updateRule(input: Record<string, unknown>) {
   const { kind, enabled, delayDuringRest, allowDriverDrill, targetScope, roleIds } = input
   const organizationIds = input.organizationIds ?? (targetScope === "all" ? [] : undefined)
-  if (!isSystemMessageKind(kind)) throw new MessageDemoError("系统消息类型未登记。", 404)
+  if (!isSystemMessageKind(kind)) throw new MessageDemoError("场景未注册。",404)
+  const allowed=["action","kind","scene","subjectId","enabled","delayDuringRest","allowDriverDrill","targetScope","roleIds","organizationIds","description","translations","metricNames"]
+  if(Object.keys(input).some(k=>!allowed.includes(k)))throw new MessageDemoError("不能通过后台变更业务系统注册的定义。")
   if (typeof enabled !== "boolean" || typeof delayDuringRest !== "boolean" || typeof allowDriverDrill !== "boolean" || !Array.isArray(organizationIds)) {
     throw new MessageDemoError("系统消息配置格式有误。")
   }
@@ -326,8 +374,8 @@ function updateRule(input: Record<string, unknown>) {
   const template = (value: Record<string, unknown>, language?: keyof typeof announcementLanguageLabels) => {
     const prefix = language ? `${announcementLanguageLabels[language]} ` : ""
     return {
-      title: field(value.title, `${prefix}消息标题`, SYSTEM_MESSAGE_TITLE_MAX_LENGTH),
-      body: field(value.body, `${prefix}消息正文`, SYSTEM_MESSAGE_BODY_MAX_LENGTH),
+      title: field(value.title, `${prefix}消息标题`, MESSAGE_TITLE_MAX_LENGTH),
+      body: field(value.body, `${prefix}消息正文`, MESSAGE_BODY_MAX_LENGTH),
     }
   }
   const localized = input.translations === undefined ? undefined : parseInput(input.translations)
@@ -336,14 +384,14 @@ function updateRule(input: Record<string, unknown>) {
     en: template(parseInput(localized.en), "en"),
     es: template(parseInput(localized.es), "es"),
   }
-  return saveMessageRule(kind, {
+  return saveMessageRule(kind as SystemMessageKind, {
     enabled, delayDuringRest, allowDriverDrill, targetScope,
     subjectId: field(input.subjectId, "消息主体"),
     organizationIds: organizationIds.map((item) => field(item, "车队")),
-    ...(translations?.zh ?? template(input)), translations,
+    ...(translations?.zh ?? template(input)), translations, metricNames: input.metricNames,
     ...(roleIds !== undefined && { roleIds: roleIds.map((id) => field(id, "目标角色")) }),
     ...(description !== undefined && { description: description.trim() }),
-  })
+  }, input.scene)
 }
 
 function saveSubject(input: Record<string, unknown>) {
@@ -363,57 +411,116 @@ function saveSubject(input: Record<string, unknown>) {
 export async function POST(request: Request) {
   const input: unknown = await request.json().catch(() => null)
   const action = input && typeof input === "object" && "action" in input ? input.action : null
-  const publicAction = typeof action === "string" && ["read", "read-all", "set-subject-muted", "feedback"].includes(action)
+  const publicAction = typeof action === "string" && ["read", "read-all", "set-subject-muted", "register-phone-language", "feedback"].includes(action)
   return reply(request, !publicAction, () => {
     const body = parseInput(input)
-    switch (body.action) {
-      case "simulate-system-message": {
-        const scenario = systemDemoKinds.find((kind) => kind === body.kind)
-        if (!scenario) throw new MessageDemoError("找不到该模拟场景。", 404)
-        const occurrence = body.occurrence === undefined ? undefined : field(body.occurrence, "演示事件编号", 36)
-        if (occurrence && !/^[a-f0-9-]{36}$/.test(occurrence)) throw new MessageDemoError("演示事件编号格式有误。")
-        return publishSystemDemo(scenario, field(body.organizationId, "车队"), body.simulateRest === true, occurrence)
-      }
-      case "simulate-phone-reminder":
-        return simulatePhoneReminder(field(body.messageId, "消息"))
-      case "publish-announcement":
-        return publishAnnouncement(announcementFields(body), body.simulateRest === true)
-      case "save-announcement":
-        return saveAnnouncementDraft(announcementFields(body, true), body.id === undefined ? undefined : field(body.id, "公告"))
-      case "publish-announcement-draft":
-        return publishAnnouncementDraft(field(body.id, "人工消息"), body.simulateRest === true,
-          body.updatedAt === undefined ? undefined : field(body.updatedAt, "草稿更新时间"))
-      case "delete-announcement-draft":
-        return deleteAnnouncementDraft(field(body.id, "人工消息"), field(body.updatedAt, "草稿更新时间"))
-      case "update-announcement":
-        if (typeof body.revision !== "number" || !Number.isSafeInteger(body.revision)) throw new MessageDemoError("消息版本无效。")
-        return updateAnnouncement(field(body.id, "人工消息"), announcementContent(body), body.revision)
-      case "withdraw-announcement":
-        return withdrawAnnouncement(field(body.id, "人工消息"))
-      case "save-system-rule":
-        return updateRule(body)
-      case "save-message-subject":
-        return saveSubject(body)
-      case "set-message-subject-enabled":
-        if (typeof body.enabled !== "boolean") throw new MessageDemoError("请选择消息主体状态。")
-        return setMessageSubjectEnabled(field(body.id, "消息主体"), body.enabled)
-      case "reorder-message-subjects":
-        if (!Array.isArray(body.orderedIds) || body.orderedIds.some((id) => typeof id !== "string")) {
-          throw new MessageDemoError("消息主体排序格式有误。")
+    const query = new URL(request.url).searchParams
+    if ("appCode" in body) throw new MessageDemoError("应用编码仅可由请求参数指定。")
+    if (!publicAction && action !== "save-role-policies" && action !== "reset-feedback" && action !== "export-feedback") {
+      return withManagementApplication(applicationCode(query, true), access => {
+        switch (body.action) {
+          case "simulate-system-message": {
+            requireAccess(access.system)
+            const scenario = body.kind
+            if (!isSystemMessageKind(scenario)) throw new MessageDemoError("找不到该模拟场景。", 404)
+            const occurrence = body.occurrence === undefined ? undefined : field(body.occurrence, "演示事件编号", 36)
+            if (occurrence && !/^[a-f0-9-]{36}$/.test(occurrence)) throw new MessageDemoError("演示事件编号格式有误。")
+            return publishSystemDemo(scenario, field(body.organizationId, "车队"), body.simulateRest === true, occurrence,body.event)
+          }
+          case "simulate-phone-reminder": {
+            requireAccess(access.system)
+            const id = field(body.messageId, "消息")
+            if (!access.manual) requireAccess(demoHistory().some(message => message.id === id && isSystemMessageKind(message.kind)))
+            return simulatePhoneReminder(id)
+          }
+          case "export-announcement-receipts":
+            requireAccess(access.manual)
+            return exportAnnouncementReceipts(access.name, field(body.id, "人工消息"), field(body.timeZone, "时区"))
+          case "publish-announcement":
+            requireAccess(access.manual)
+            return publishAnnouncement(announcementFields(body), body.simulateRest === true)
+          case "save-announcement":
+            requireAccess(access.manual)
+            return saveAnnouncementDraft(announcementFields(body, true), body.id === undefined ? undefined : field(body.id, "公告"))
+          case "publish-announcement-draft":
+            requireAccess(access.manual)
+            return publishAnnouncementDraft(field(body.id, "人工消息"), body.simulateRest === true,
+              body.updatedAt === undefined ? undefined : field(body.updatedAt, "草稿更新时间"))
+          case "delete-announcement-draft":
+            requireAccess(access.manual)
+            return deleteAnnouncementDraft(field(body.id, "人工消息"), field(body.updatedAt, "草稿更新时间"))
+          case "update-announcement":
+            requireAccess(access.manual)
+            if (typeof body.revision !== "number" || !Number.isSafeInteger(body.revision)) throw new MessageDemoError("消息版本无效。")
+            return updateAnnouncement(field(body.id, "人工消息"), announcementContent(body), body.revision)
+          case "withdraw-announcement":
+            requireAccess(access.manual)
+            return withdrawAnnouncement(field(body.id, "人工消息"))
+          case "save-system-rule":
+            requireAccess(access.system)
+            return updateRule(body)
+          case "save-message-subject":
+            requireAccess(access.subjects)
+            return saveSubject(body)
+          case "set-message-subject-enabled":
+            requireAccess(access.subjects)
+            if (typeof body.enabled !== "boolean") throw new MessageDemoError("请选择消息主体状态。")
+            return setMessageSubjectEnabled(field(body.id, "消息主体"), body.enabled)
+          case "reorder-message-subjects":
+            requireAccess(access.subjects)
+            if (!Array.isArray(body.orderedIds) || body.orderedIds.some((id) => typeof id !== "string")) {
+              throw new MessageDemoError("消息主体排序格式有误。")
+            }
+            return reorderMessageSubjects(body.orderedIds)
+          case "seed-inbox":
+            requireAccess(access.system)
+            return seedMessageInbox(field(body.organizationId, "车队"))
+          case "reset":
+            requireAccess(access.system && access.manual && access.subjects)
+            resetMessageDemo()
+            return { reset: true }
+          default:
+            throw new MessageDemoError("未知的演示操作。")
         }
-        return reorderMessageSubjects(body.orderedIds)
-      case "seed-inbox":
-        return seedMessageInbox(field(body.organizationId, "车队"))
+      })
+    }
+    applicationCode(query, false)
+    const access = managementAccess()
+    const platform = query.get("platform") === "app" ? "app" : "web"
+    if (publicAction && body.viewer !== "driver") {
+      const permissions = fleetAccess(platform, field(body.organizationId, "车队"),
+        body.accountId == null ? undefined : field(body.accountId, "演示账号"))
+      if (action === "feedback") {
+        requireAccess(permissions.assistant && (body.source == null || body.source === (platform === "app" ? "App" : "Web")))
+      } else {
+        requireAccess(permissions.messages)
+        if (action === "set-subject-muted" || action === "register-phone-language") requireAccess(platform === "app")
+      }
+    } else if (publicAction) {
+      requireAccess(action === "read" || action === "read-all")
+    }
+    switch (body.action) {
+      case "save-role-policies":
+        requireAccess(access.permissions)
+        return saveRoleSnapshot(body.policies, body.version)
+      case "reset-feedback":
+        requireAccess(access.feedback && access.permissions)
+        resetFeedbackDemo()
+        return { reset: true }
+      case "register-phone-language":
+        return registerPhoneLanguage(scopeFor(body.viewer, body.organizationId, body.driverId, body.accountId),
+          field(body.deviceId, "模拟设备", 36), body.language, body.reportedAt)
       case "set-subject-muted":
         if (typeof body.muted !== "boolean") throw new MessageDemoError("请选择消息免打扰状态。")
         return setSubjectMuted(scopeFor(body.viewer, body.organizationId, body.driverId, body.accountId),
           field(body.subjectId, "消息主体"), body.muted)
       case "read-all":
-        return markInboxRead(scopeFor(body.viewer, body.organizationId, body.driverId, body.accountId))
+        return markInboxRead(scopeFor(body.viewer, body.organizationId, body.driverId, body.accountId), platform)
       case "read":
         return markMessageRead(scopeFor(body.viewer, body.organizationId, body.driverId, body.accountId),
-          field(body.messageId, "消息"), typeof body.revision === "number" ? body.revision : undefined)
+          field(body.messageId, "消息"), typeof body.revision === "number" ? body.revision : undefined, platform)
       case "export-feedback":
+        requireAccess(access.exportFeedback)
         if (!mockSession.permissions.includes("download_file")) throw new MessageDemoError("没有导出反馈的权限。", 403)
         return exportFeedback(body)
       case "feedback":
@@ -426,9 +533,6 @@ export async function POST(request: Request) {
             sentAt: field(body.sentAt, "发送时间"),
           } : undefined,
         )
-      case "reset":
-        resetMessageDemo()
-        return { reset: true }
       default:
         throw new MessageDemoError("未知的演示操作。")
     }

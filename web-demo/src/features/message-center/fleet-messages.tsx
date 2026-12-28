@@ -70,9 +70,25 @@ function InboxEntry({ scope, language }: { scope: Scope; language: AnnouncementL
   const params = useSearchParams()
   const linked = params.get("inbox") === "1"
   const [opened, setOpened] = useState(false)
-  const open = linked || opened
+  const { data: access } = useDemoView<{ messages: boolean; assistant: boolean }>(
+    new URLSearchParams({ view: "access", ...scope }).toString(), true)
+  const open = Boolean(access?.messages && (linked || opened))
+  useEffect(() => {
+    if (access && !access.messages && (opened || linked)) {
+      const timer = setTimeout(() => {
+        setOpened(false)
+        if (linked) {
+          const url = new URL(window.location.href)
+          url.searchParams.delete("inbox")
+          url.searchParams.delete("messageId")
+          window.history.replaceState(null, "", url)
+        }
+      }, 0)
+      return () => clearTimeout(timer)
+    }
+  }, [access, opened, linked])
   const initialId = linked ? params.get("messageId") : null
-  const { data, error, reload } = useDemoView<DemoInbox>(new URLSearchParams({ view: "inbox", ...scope }).toString(), true)
+  const { data, error, reload } = useDemoView<DemoInbox>(access?.messages ? new URLSearchParams({ view: "inbox", ...scope }).toString() : "", true)
   const labels = previewLabels[language]
   function toggle(next: boolean) {
     setOpened(next)
@@ -84,7 +100,7 @@ function InboxEntry({ scope, language }: { scope: Scope; language: AnnouncementL
     }
   }
   return <>
-    <Sheet open={open} onOpenChange={toggle}>
+    {access?.messages && <Sheet open={open} onOpenChange={toggle}>
       <Tooltip>
         <TooltipTrigger asChild><SheetTrigger asChild>
           <Button size="icon-sm" variant="ghost" className="relative me-1"
@@ -106,8 +122,8 @@ function InboxEntry({ scope, language }: { scope: Scope; language: AnnouncementL
             {error ? <DemoViewError error={error} onRetry={reload} /> : <Skeleton className="h-36" />}
           </SheetHeader>}
       </SheetContent>
-    </Sheet>
-    <FleetAssistant scope={scope} language={language} hidden={open} />
+    </Sheet>}
+    {access?.assistant && <FleetAssistant scope={scope} language={language} hidden={open} />}
   </>
 }
 
@@ -185,11 +201,12 @@ function Inbox({ data, scope, language, initialId, close }: InboxProps) {
   const current = data.messages.find(item => item.id === detail?.id)
   const selected = data.subjects?.find(item => item.id === subject?.id) ?? subject
   const keyword = search.trim().toLowerCase()
-  // Keep automatically read rows in place until this unread view is left.
+  // Keep rows in place during automatic reads and cross-platform prompts.
   const [retained, setRetained] = useState<Set<string>>(() => new Set())
-  const feed = useVisibleMessages(scope, data.messages, detail ? null : JSON.stringify([selected?.id, filter, keyword, language]), id => {
+  function retainUnread(id: string) {
     if (!selected && filter === "unread") setRetained(previous => new Set(previous).add(id))
-  })
+  }
+  const feed = useVisibleMessages(scope, data.messages, detail ? null : JSON.stringify([selected?.id, filter, keyword, language]), retainUnread)
   const results = data.messages.filter(item => (filter === "all" || !item.readAt || retained.has(item.id))
     && localizedAnnouncement(item, language).title.toLowerCase().includes(keyword))
   const bySubject = selected ? data.messages.filter(item => senderOf(item)?.id === selected.id) : []
@@ -217,7 +234,7 @@ function Inbox({ data, scope, language, initialId, close }: InboxProps) {
   function enterDetail(id: string, kind: Detail["kind"]) {
     forward(() => setDetail({ kind, id }))
   }
-  const cardProps = { language, scope, close, onDetail: enterDetail }
+  const cardProps = { language, scope, close, onDetail: enterDetail, retainUnread }
   return <>
     <SheetHeader className="max-h-[55dvh] shrink-0 gap-2 overflow-y-auto px-[30px] pt-[30px] pb-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -253,7 +270,7 @@ function Inbox({ data, scope, language, initialId, close }: InboxProps) {
         </div>
       </div>}
       {detail && <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[30px] pt-4 pb-[30px]">
-        {!current ? <Empty><EmptyTitle>{data.withdrawnIds?.includes(detail.id) ? text.withdrawn : text.missing}</EmptyTitle></Empty>
+        {!current || (detail.kind === "drivers" && !current.system?.allowDriverDrill) ? <Empty><EmptyTitle>{data.withdrawnIds?.includes(detail.id) ? text.withdrawn : text.missing}</EmptyTitle></Empty>
           : detail.kind === "drivers" ? <DriverDetails scope={scope} message={current} language={language} /> : <FleetCard {...cardProps} message={current} expanded />}
       </div>}
     </div>
