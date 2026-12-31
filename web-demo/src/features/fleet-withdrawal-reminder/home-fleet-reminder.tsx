@@ -71,7 +71,9 @@ export function HomeFleetReminder() {
           <ScenarioField value={reminder.scenarioId} onChange={reminder.chooseScenario} />
           <p className="text-xs text-muted-foreground">该场景随当前车队保存，用于登录和切车队后的自动检查。</p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" onClick={() => check(organization, { preview: true })}>预览提醒</Button>
+            {!reminder.scenario.previouslyShown && (
+              <Button size="sm" variant="secondary" onClick={() => check(organization, { preview: true })}>预览提醒</Button>
+            )}
             <Button size="sm" variant="outline" onClick={() => check(organization)}>按频率检查</Button>
           </div>
           {reminder.outcome !== "ready" && (

@@ -16,6 +16,7 @@ import { useOrganization } from "@/features/organizations/organization-context"
 import { formatDate } from "@/lib/date-time"
 import { mockSession } from "@/mocks/session"
 
+import { getDeadline } from "./assessment"
 import { reminderCopy, type ReminderLocale } from "./fleet-reminder-dialog"
 import { ScenarioField } from "./scenario-field"
 import { demoOutcomes, useFleetReminderDemo } from "./use-fleet-reminder-demo"
@@ -28,6 +29,7 @@ export function FleetReminderDemo() {
   const [locale, setLocale] = useState<ReminderLocale>("zh")
   const reminder = useFleetReminderDemo(locale)
   const selectedScenario = reminder.scenario
+  const periodEnd = selectedScenario.result?.periodEnd
   const [statusTitle, statusDescription] = demoOutcomes[reminder.outcome]
   const StatusIcon = reminder.outcome === "shown" || reminder.outcome === "clear" ? CircleCheckIcon : InfoIcon
 
@@ -81,10 +83,12 @@ export function FleetReminderDemo() {
             </FieldGroup>
             <ScenarioField value={reminder.scenarioId} onChange={reminder.chooseScenario} />
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => reminder.check(organization, { preview: true })}>
-                <PlayIcon data-icon="inline-start" />预览提醒
-              </Button>
-              <Button variant="outline" onClick={() => reminder.check(organization)}>
+              {!selectedScenario.previouslyShown && (
+                <Button onClick={() => reminder.check(organization, { preview: true })}>
+                  <PlayIcon data-icon="inline-start" />预览提醒
+                </Button>
+              )}
+              <Button variant={selectedScenario.previouslyShown ? "default" : "outline"} onClick={() => reminder.check(organization)}>
                 按频率检查
               </Button>
               <Button variant="outline" asChild>
@@ -105,6 +109,8 @@ export function FleetReminderDemo() {
               <dt className="text-muted-foreground">业务日期</dt><dd className="tabular-nums">{formatDate(selectedScenario.date)}</dd>
               <dt className="text-muted-foreground">已发布考核周</dt>
               <dd className="tabular-nums">{selectedScenario.result?.assessmentWeek ?? "—"}</dd>
+              <dt className="text-muted-foreground">统计结束日</dt>
+              <dd className="tabular-nums">{periodEnd ? getDeadline(periodEnd) ? formatDate(periodEnd) : "日期无效" : "—"}</dd>
               <dt className="text-muted-foreground">提醒档位</dt>
               <dd>{selectedScenario.result?.overallCycle == null
                 ? "—"

@@ -11,16 +11,15 @@ export type AssessmentMetric = {
 
 export type FleetAssessment = {
   overallCycle: Cycle
-  assessmentId?: string
   assessmentWeek?: string
   periodEnd?: string
   metrics: AssessmentMetric[]
 }
 
-export type ReminderAssessment = FleetAssessment & {
-  overallCycle: AlertCycle
-  assessmentId: string
-}
+export type ReminderAssessment = FleetAssessment & (
+  | { overallCycle: 1 | 2; assessmentWeek: string; periodEnd: string }
+  | { overallCycle: 3; assessmentWeek: string }
+)
 
 export function getDeadline(periodEnd?: string) {
   if (!periodEnd || !/^\d{4}-\d{2}-\d{2}$/.test(periodEnd)) return null
@@ -33,38 +32,48 @@ export function getDeadline(periodEnd?: string) {
 }
 
 export function isReminder(assessment: FleetAssessment): assessment is ReminderAssessment {
-  const { overallCycle, assessmentId, periodEnd } = assessment
-  return Boolean(
-    assessmentId && (overallCycle === 3 ||
-      ((overallCycle === 1 || overallCycle === 2) && getDeadline(periodEnd)))
-  )
+  const { overallCycle, assessmentWeek, periodEnd } = assessment
+  if (typeof assessmentWeek !== "string" || !/^W(0[1-9]|[1-4]\d|5[0-3])$/.test(assessmentWeek)) return false
+  return overallCycle === 3 ||
+    ((overallCycle === 1 || overallCycle === 2) && getDeadline(periodEnd) !== null)
+}
+
+export type AssessmentPeriod = {
+  assessmentWeek: string
+  periodEnd: string
 }
 
 export type ExposureRecord = {
-  oneWeekAssessment?: string
-  daily?: { businessDate: string; highestCycle: AlertCycle }
+  latestPeriod?: AssessmentPeriod & { oneWeekShown: boolean }
+  daily?: { businessDate: string; highestCycle: 2 | 3 }
 }
 
+// Keep the latest confirmed period even when the new assessment is not a one-week
+// reminder. A late response must not restore an earlier period's display state.
 export function reconcileExposure(
   record: ExposureRecord,
-  assessment: FleetAssessment,
+  assessment: ReminderAssessment,
   businessDate: string,
-): ExposureRecord {
+): ExposureRecord | "stale" | "conflict" {
+  const { assessmentWeek, periodEnd } = assessment
+  let latestPeriod = record.latestPeriod
+  if (periodEnd && getDeadline(periodEnd)) {
+    if (!latestPeriod || periodEnd > latestPeriod.periodEnd) {
+      latestPeriod = { assessmentWeek, periodEnd, oneWeekShown: false }
+    } else if (periodEnd < latestPeriod.periodEnd) {
+      return "stale"
+    } else if (assessmentWeek !== latestPeriod.assessmentWeek) {
+      return "conflict"
+    }
+  }
   return {
-    oneWeekAssessment: assessment.assessmentId && assessment.assessmentId !== record.oneWeekAssessment
-      ? undefined
-      : record.oneWeekAssessment,
+    latestPeriod,
     daily: record.daily?.businessDate === businessDate ? record.daily : undefined,
   }
 }
 
-export function wasAlreadyShown(
-  record: ExposureRecord,
-  assessment: ReminderAssessment,
-) {
-  if (assessment.overallCycle === 1 && record.oneWeekAssessment === assessment.assessmentId) {
-    return true
-  }
+export function wasAlreadyShown(record: ExposureRecord, assessment: ReminderAssessment) {
+  if (assessment.overallCycle === 1 && record.latestPeriod?.oneWeekShown) return true
   return (record.daily?.highestCycle ?? 0) >= assessment.overallCycle
 }
 
@@ -73,10 +82,9 @@ export function countExposure(
   assessment: ReminderAssessment,
   businessDate: string,
 ): ExposureRecord {
-  return {
-    oneWeekAssessment: assessment.overallCycle === 1 ? assessment.assessmentId : record.oneWeekAssessment,
-    daily: assessment.overallCycle === 1
-      ? record.daily
-      : { businessDate, highestCycle: assessment.overallCycle },
+  if (assessment.overallCycle === 1) {
+    const { assessmentWeek, periodEnd } = assessment
+    return { ...record, latestPeriod: { assessmentWeek, periodEnd, oneWeekShown: true } }
   }
+  return { ...record, daily: { businessDate, highestCycle: assessment.overallCycle } }
 }

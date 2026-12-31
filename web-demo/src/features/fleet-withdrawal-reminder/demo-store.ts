@@ -1,4 +1,4 @@
-import type { ExposureRecord } from "./assessment"
+import type { AssessmentPeriod, ExposureRecord } from "./assessment"
 import { scenarios, type ScenarioId } from "./demo-data"
 
 const exposurePrefix = "dsp-fleet-reminder-demo:"
@@ -44,11 +44,12 @@ export function subscribeToFleetScenarios(onChange: () => void) {
   }
 }
 
-export function exposureKey(accountId: string, fleetId: string) {
-  return `${exposurePrefix}${accountId}:${fleetId}`
+export function exposureKey(accountId: string, fleetId: string, id: ScenarioId) {
+  const base = `${exposurePrefix}${accountId}:${fleetId}`
+  return "previouslyShown" in scenarios[id] ? `${base}:${id}` : base
 }
 
-export function readExposure(key: string): ExposureRecord {
+function readStoredRecord(key: string): ExposureRecord {
   const pending = pendingRecords.get(key)
   if (pending) return pending
 
@@ -57,6 +58,14 @@ export function readExposure(key: string): ExposureRecord {
   } catch {
     return {}
   }
+}
+
+export function readExposure(key: string, previouslyShown?: AssessmentPeriod): ExposureRecord {
+  const record = readStoredRecord(key)
+  if (!record.latestPeriod && previouslyShown) {
+    return { latestPeriod: { ...previouslyShown, oneWeekShown: true } }
+  }
+  return record
 }
 
 export function saveExposure(key: string, record: ExposureRecord) {
